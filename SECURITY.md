@@ -222,12 +222,15 @@ the preview before you share it.
   vault as usual. Each jump host's own key is checked too.
 - **Answers to sign-in questions.** One-time codes and other answers to a server's keyboard-interactive questions
   are sent to that server and not saved. Like typed passwords, they pass through the web view as JavaScript strings.
-- **Security key notices.** To tell you when a YubiKey is plugged in, removed or moved to WSL, Siakap looks at the
-  computer's own USB device list every 2 seconds (Windows' device list, and `usbipd state` while a key is present;
-  `/sys` on Linux; `ioreg` on a Mac). Only Yubico devices are looked at, nothing is stored, and nothing goes over the
-  network. System notifications show the key's name, and *Touch your security key* names the server you're signing
-  in to, so they can appear on a screen others can see (and in the notification history). Nothing is shown while
-  Siakap is locked, and both can be turned off in Settings → Security.
+- **Security key notices.** To tell you when a security key is plugged in, removed or moved to WSL, Siakap looks at
+  the computer's own USB device list every 2 seconds (Windows' device list, and `usbipd state` while a key is present;
+  `/sys` on Linux; `ioreg` on a Mac). Only devices with that key maker's USB vendor id are looked at, nothing is
+  stored, and nothing goes over the network. *Touch your security key* names the server you're signing in to, so it
+  can appear on a screen others can see (and in the notification history). Nothing is shown while Siakap is locked,
+  and both can be turned off in Settings → Security.
+- **The WSL check.** To see whether WSL can use an attached key, Siakap asks `wsl.exe` which distros are running and,
+  only if one is, runs `find` and `grep` in it with fixed arguments (no shell) to list USB devices with that vendor
+  id. It never starts WSL, reads nothing else, and Re-attach (detach + attach with usbipd) only runs when you click it.
 - **The Mac app is not notarised.** It is ad-hoc signed by CI (so macOS can check it hasn't been altered after
   signing) but not signed with an Apple Developer ID. Check the `.dmg` against `SHA256SUMS.txt` before you open it
   the first time (`shasum -a 256 Siakap.Terminal_*_universal.dmg`). On a Mac, *open without the master password* is

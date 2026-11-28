@@ -588,3 +588,10 @@ svg.icon.flip-up { transform: rotate(180deg); }
 .touch-key { color: var(--accent); display: inline-flex; animation: touch-pulse 1.1s ease-in-out infinite; }
 @keyframes touch-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.9); } }
 :root[data-anim="off"] .touch-key { animation: none; }
+
+/* ---------------------------------------------------------------- key: WSL check */
+.key-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--warn); border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--fg); }
+.key-warn > svg { color: var(--warn); flex: none; margin-top: 1px; }
+.key-ok { color: var(--ok); margin-bottom: 8px; }
+.key-toast-actions { margin-top: 8px; }

@@ -885,10 +885,19 @@ export class SettingsPanel {
         "keyNotices",
         "Tell me about my security key",
         isWindows
-          ? "When a YubiKey is plugged in or removed, moved to WSL or back to Windows (by Siakap or any other tool), and when signing in waits for you to touch it."
-          : "When a YubiKey is plugged in or removed, and when signing in waits for you to touch it.",
+          ? "When a security key is plugged in or removed, moved to WSL or back to Windows (by Siakap or any other tool), when signing in waits for you to touch it, and when WSL can't see an attached key after the computer wakes."
+          : "When a security key is plugged in or removed, and when signing in waits for you to touch it.",
       ),
-      this.toggle("systemNotifications", `Also as ${isMac ? "macOS" : isWindows ? "Windows" : "system"} notifications`, "Only while Siakap isn't the window in front; otherwise Siakap shows them itself."),
+      this.toggle(
+        "systemNotifications",
+        `Also as ${isMac ? "macOS" : isWindows ? "Windows" : "system"} notifications`,
+        "While Siakap isn't the window in front, including the result of an attach, detach or re-attach you started before switching away.",
+      ),
+      this.row(
+        "Test notification",
+        `Sends a sample ${isMac ? "macOS" : isWindows ? "Windows" : "system"} notification. No USB device is changed. If none appears, check Do not disturb and the notification settings for Siakap Terminal.`,
+        h("button", { type: "button", "data-f": "notify-test", onclick: () => api.notifyTest().then(() => toast("Test notification sent.", "ok", 2500), (e) => alertDialog("Test notification", messageOf(e))) }, "Send a test notification"),
+      ),
     );
     return rows;
   }

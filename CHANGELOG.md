@@ -4,14 +4,37 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.2] - 2026-11-28
+
+**A security key that looks attached but doesn't work in WSL: Siakap now notices and fixes it.**
+
+### New
+- **Does WSL really see the key?** The Key window now also asks WSL itself, not only usbipd. After the laptop
+  sleeps, or WSL restarts, usbipd can still say *Attached* while WSL can't use the key. Siakap then shows *Attached,
+  but WSL can't see it* and picks that key for you.
+- **Re-attach** in the Key window detaches the key, attaches it again and checks that WSL can see it. If WSL isn't
+  running, Siakap says so and offers *Detach* instead (attaching needs a running WSL). Siakap never starts WSL to
+  check, and only asks a distro that is already running.
+- **After the computer wakes:** if an attached key isn't visible in WSL, a notice says so, with an **Open Key**
+  button (and a Windows notification while Siakap is in the background). Nothing is changed until you click.
+- **Send a test notification** in Settings → Security → *Security key notices*: shows a sample notification and
+  changes no USB device. Useful to check that Windows (or Do not disturb) lets Siakap's notifications through.
+
+### Changed
+- Attach, Detach and Re-attach results now also come as a Windows notification when Siakap isn't the window in front
+  when they finish, so you see them if you switched away while the key was moving.
+- Security key messages use one format: *Security key - attached*, "BUSID 1-7. Ready for WSL USB access.", *Security
+  key - detached*, "BUSID 1-3. Available to Windows again.", *Security key - connected* / *removed*.
+- Product and brand names are no longer shown: notices say *security key*, not the device's own name.
+
 ## [0.9.1] - 2026-11-28
 
 **Security key notices.**
 
 ### New
-- **Touch your security key:** while signing in waits for you to touch a FIDO security key (a YubiKey used through
-  the SSH agent), the terminal shows *Touch your security key* until you do.
-- **Plugged in and removed:** Siakap tells you when a YubiKey is connected or unplugged.
+- **Touch your security key:** while signing in waits for you to touch a FIDO security key (used through the SSH
+  agent), the terminal shows *Touch your security key* until you do.
+- **Plugged in and removed:** Siakap tells you when a security key is connected or unplugged.
 - **Moved to WSL and back (Windows):** Siakap tells you when a key is attached to WSL or detached back to Windows,
   also when another tool (such as `usbipd` in a terminal) moved it.
 - **System notifications:** while Siakap isn't the window in front, these notices also appear as Windows (or macOS)
@@ -457,6 +480,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.2]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.8.5...v0.9.0
 [0.8.5]: https://github.com/Shaqqiem/siakap-term/compare/v0.8.4...v0.8.5

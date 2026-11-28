@@ -225,6 +225,15 @@ export interface SftpEntry {
   mtime: number | null;
   permissions: number | null;
 }
+/** usbipd's view compared with what WSL itself sees. */
+export interface WslCheck {
+  attached: number;
+  wsl: { running: boolean; distro: string | null; yubicoDevices: number } | null;
+  /** null: fine; "stale": WSL can't see an attached key; "notRunning": WSL isn't running. */
+  problem: "stale" | "notRunning" | null;
+  message: string;
+}
+
 export interface KeyDevice {
   busId: string | null;
   description: string;
@@ -365,6 +374,10 @@ export const api = {
   diagInfo: () => invoke<Record<string, unknown>>("diag_info"),
   fontsList: () => invoke<{ name: string; monospace: boolean }[]>("fonts_list"),
   securityKeyState: () => invoke<KeyDevice[]>("security_key_state"),
+  securityKeyWslCheck: () => invoke<WslCheck>("security_key_wsl_check"),
+  securityKeyReattach: (d: KeyDevice) =>
+    invoke<KeyOutcome>("security_key_reattach", { device: { busId: d.busId, instanceId: d.instanceId, persistedGuid: d.persistedGuid } }),
+  notifyTest: () => invoke<void>("notify_test"),
   securityKeyAction: (action: "attach" | "detach", d: KeyDevice) =>
     invoke<KeyOutcome>("security_key_action", {
       action,

@@ -99,23 +99,38 @@ pub fn run() {
             // Security key notices: plugged in, removed, moved to WSL and back.
             // Looks every 2 s, locally only. Nothing is shown while locked.
             let handle = app.handle().clone();
-            std::thread::Builder::new().name("key-watch".into()).spawn(move || loop {
-                let st = handle.state::<state::AppState>();
-                let events = st.key_watch.lock().unwrap_or_else(|e| e.into_inner()).poll();
-                if !events.is_empty() {
-                    if let Some((true, system)) = commands::notice_settings(&st) {
-                        for ev in events {
-                            if system {
-                                commands::system_notify(&handle, ev.title(), &ev.text());
+            std::thread::Builder::new().name("key-watch".into()).spawn(move || {
+                // Wall-clock time jumps forward while the computer sleeps: that's how a
+                // wake-up is noticed (the loop itself only sleeps 2 s).
+                let mut last_tick = std::time::SystemTime::now();
+                loop {
+                    let now = std::time::SystemTime::now();
+                    if now.duration_since(last_tick).is_ok_and(|d| d > Duration::from_secs(30)) {
+                        let h = handle.clone();
+                        // Let Windows and WSL re-detect USB first.
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_secs(10));
+                            commands::check_after_wake(&h);
+                        });
+                    }
+                    last_tick = now;
+                    let st = handle.state::<state::AppState>();
+                    let events = st.key_watch.lock().unwrap_or_else(|e| e.into_inner()).poll();
+                    if !events.is_empty() {
+                        if let Some((true, system)) = commands::notice_settings(&st) {
+                            for ev in events {
+                                if system {
+                                    commands::system_notify(&handle, ev.title(), &ev.text());
+                                }
+                                let _ = handle.emit(
+                                    "security-key",
+                                    serde_json::json!({ "event": ev, "title": ev.title(), "text": ev.text() }),
+                                );
                             }
-                            let _ = handle.emit(
-                                "security-key",
-                                serde_json::json!({ "event": ev, "title": ev.title(), "text": ev.text() }),
-                            );
                         }
                     }
+                    std::thread::sleep(Duration::from_secs(2));
                 }
-                std::thread::sleep(Duration::from_secs(2));
             })?;
 
             // Auto-lock watchdog. Activity is reported by the UI (keyboard and
@@ -207,6 +222,11 @@ pub fn run() {
             commands::clipboard_write,
             commands::security_key_state,
             commands::security_key_action,
+            commands::security_key_wsl_check,
+            commands::security_key_reattach,
+            #[cfg(debug_assertions)]
+            commands::debug_simulate_wake,
+            commands::notify_test,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Siakap Terminal");

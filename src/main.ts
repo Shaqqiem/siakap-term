@@ -3,7 +3,7 @@ import { appShortcut, isMac, isWindows } from "./platform";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, messageOf, type KeyDevice, type Settings } from "./api";
+import { api, messageOf, type KeyDevice, type Settings, type WslCheck } from "./api";
 import { hydrateIcons, iconPackFor, iconVariant } from "./icons";
 import { installDiag } from "./diag";
 import { installEggs } from "./eggs";
@@ -347,9 +347,15 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.9.2",
+    title: "Attached, but not working in WSL?",
+    text: "After the laptop sleeps or WSL restarts, a security key can look attached but not work in WSL. Siakap now checks: the Key window says so and Re-attach fixes it, and after waking Siakap tells you. Settings > Security also has Send a test notification.",
+    target: "#btn-security-key",
+  },
+  {
     since: "0.9.1",
     title: "Security key notices",
-    text: "Siakap now tells you when your YubiKey waits for a touch while signing in, when it's plugged in or removed, and (on Windows) when it moves to WSL or back. While Siakap is in the background, these also come as system notifications. Turn them off under Security key notices.",
+    text: "Siakap now tells you when your security key waits for a touch while signing in, when it's plugged in or removed, and (on Windows) when it moves to WSL or back. While Siakap is in the background, these also come as system notifications. Turn them off under Security key notices.",
     target: "#set-security",
     before: () => openSettings("security"),
   },
@@ -856,16 +862,28 @@ $("btn-lock").addEventListener("click", () => void lockNow("Locked."));
 let keyBusy = false;
 
 /** Pick a security key and an action. Nothing is pre-selected when there is a choice. */
-function chooseKey(devices: KeyDevice[]): Promise<{ action: "attach" | "detach"; device: KeyDevice } | null> {
-  return modal<{ action: "attach" | "detach"; device: KeyDevice } | null>(
+type KeyPick = { action: "attach" | "detach" | "reattach"; device: KeyDevice };
+
+function chooseKey(devices: KeyDevice[], wsl: WslCheck | null): Promise<KeyPick | null> {
+  return modal<KeyPick | null>(
     "Security key",
     (close) => {
-      let chosen: KeyDevice | null = devices.length === 1 ? devices[0] : null;
+      // An attached key WSL can't see is picked for you: it's the one to fix.
+      const stuck = wsl?.problem ? devices.filter((d) => d.attached) : [];
+      let chosen: KeyDevice | null = devices.length === 1 ? devices[0] : stuck.length === 1 ? stuck[0] : null;
       const attachBtn = h("button", { class: "primary", onclick: () => chosen && close({ action: "attach", device: chosen }) }, "Attach to WSL");
       const detachBtn = h("button", { onclick: () => chosen && close({ action: "detach", device: chosen }) }, "Detach");
+      const reattachBtn = h(
+        "button",
+        { "data-f": "reattach", title: "Detach and attach again, then check that WSL can see the key", onclick: () => chosen && close({ action: "reattach", device: chosen }) },
+        "Re-attach",
+      );
       const sync = () => {
         (attachBtn as HTMLButtonElement).disabled = !chosen || chosen.attached;
         (detachBtn as HTMLButtonElement).disabled = !chosen || !chosen.attached;
+        // Re-attach needs a running WSL (attaching fails otherwise).
+        (reattachBtn as HTMLButtonElement).disabled = !chosen || !chosen.attached || wsl?.problem === "notRunning";
+        reattachBtn.classList.toggle("primary", !!chosen?.attached && wsl?.problem === "stale");
       };
       const rows = devices.map((d) => {
         const radio = h("input", { type: "radio", name: "seckey", "aria-label": `BUSID ${d.busId}` }) as HTMLInputElement;
@@ -894,17 +912,27 @@ function chooseKey(devices: KeyDevice[]): Promise<{ action: "attach" | "detach";
         body: h(
           "div",
           {},
+          wsl?.problem
+            ? h(
+                "div",
+                { class: "key-warn", role: "alert" },
+                icon("shield", 18),
+                h("div", {}, h("strong", {}, wsl.problem === "notRunning" ? "Attached, but WSL isn't running" : "Attached, but WSL can't see it"), h("div", { class: "small" }, wsl.message)),
+              )
+            : wsl && wsl.attached > 0
+              ? h("div", { class: "key-ok small" }, wsl.message)
+              : null,
           h(
             "p",
             { class: "muted" },
-            devices.length > 1
+            devices.length > 1 && !stuck.length
               ? "More than one security key is connected. Choose the one to move; none is picked for you."
-              : "Attach gives the key to WSL (Windows apps lose it until you detach). Detach gives it back to Windows.",
+              : "Attach gives the key to WSL (Windows apps lose it until you detach). Detach gives it back to Windows. Re-attach fixes a key that is attached but not working in WSL.",
           ),
           h("div", { class: "key-list" }, ...rows),
         ),
-        actions: [h("button", { onclick: () => close(null) }, "Cancel"), detachBtn, attachBtn],
-        focus: chosen ? (chosen.attached ? detachBtn : attachBtn) : undefined,
+        actions: [h("button", { onclick: () => close(null) }, "Cancel"), detachBtn, reattachBtn, attachBtn],
+        focus: chosen ? (chosen.attached ? (wsl?.problem === "stale" ? reattachBtn : detachBtn) : attachBtn) : undefined,
       };
     },
     { wide: true, dismissValue: null },
@@ -922,12 +950,21 @@ $("btn-security-key").addEventListener("click", async () => {
       await alertDialog("Security key", "No security key is connected.\n\nPlug it in, wait a moment and try again.");
       return;
     }
-    const pick = await chooseKey(live.sort((a, b) => Number(b.recommended) - Number(a.recommended)));
+    // Is an attached key really usable in WSL? (Asks only an already-running WSL.)
+    const wsl = live.some((d) => d.attached) ? await api.securityKeyWslCheck().catch(() => null) : null;
+    const pick = await chooseKey(
+      live.sort((a, b) => Number(b.recommended) - Number(a.recommended)),
+      wsl,
+    );
     if (!pick) return;
-    toast(pick.action === "attach" ? `Attaching ${pick.device.busId} to WSL…` : `Detaching ${pick.device.busId}…`, "info", 2500);
-    const r = await api.securityKeyAction(pick.action, pick.device);
+    toast(
+      pick.action === "attach" ? `Attaching ${pick.device.busId} to WSL…` : pick.action === "reattach" ? `Re-attaching ${pick.device.busId}…` : `Detaching ${pick.device.busId}…`,
+      "info",
+      2500,
+    );
+    const r = pick.action === "reattach" ? await api.securityKeyReattach(pick.device) : await api.securityKeyAction(pick.action, pick.device);
     if (r.kind === "already") await alertDialog(r.title, r.message);
-    else toast(`${r.title}. ${r.message}`, "ok", 6000);
+    else keyNotice(r.title, r.message, "ok");
   } catch (e) {
     await alertDialog("Security key", messageOf(e));
   } finally {
@@ -1168,6 +1205,19 @@ function keyNotice(title: string, text: string, kind: "ok" | "info") {
   $("toasts").append(t);
   setTimeout(() => t.remove(), 6000);
 }
+
+// After the laptop wakes: a key usbipd calls "attached" that WSL can't use.
+void listen<{ title: string; check: WslCheck }>("security-key-stale", (e) => {
+  const fix = h("button", { type: "button", "data-f": "key-fix", onclick: () => (t.remove(), $("btn-security-key").click()) }, "Open Key");
+  const t = h(
+    "div",
+    { class: "toast key-toast info" },
+    h("span", { class: "key-toast-icon" }, icon("key", 18)),
+    h("div", {}, h("strong", {}, e.payload.title), h("div", { class: "small" }, e.payload.check.message), h("div", { class: "key-toast-actions" }, fix)),
+  );
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), 30000);
+});
 
 void listen("vault-locked", () => showLock(lockMode(), passwordless ? "" : "Locked after inactivity."));
 

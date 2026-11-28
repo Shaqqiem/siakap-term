@@ -284,16 +284,16 @@ pub fn act(attach: bool, sel: &Selection) -> Result<Outcome> {
     if attach && device.attached {
         return Ok(Outcome {
             kind: "already".into(),
-            title: "Already attached".into(),
-            message: format!("The key at BUSID {bus} is already attached to WSL. Nothing was changed."),
+            title: "Security key - already attached".into(),
+            message: format!("BUSID {bus} is already attached to a USB client.\n\nNo new attachment was attempted."),
             bus_id: bus,
         });
     }
     if !attach && !device.attached {
         return Ok(Outcome {
             kind: "already".into(),
-            title: "Already detached".into(),
-            message: format!("The key at BUSID {bus} is already available to Windows. Nothing was changed."),
+            title: "Security key - already detached".into(),
+            message: format!("BUSID {bus} is already detached from USB clients.\n\nNo detach command was sent."),
             bus_id: bus,
         });
     }
@@ -329,14 +329,11 @@ pub fn act(attach: bool, sel: &Selection) -> Result<Outcome> {
                     let b = d.bus_id.unwrap_or_default();
                     return Ok(Outcome {
                         kind: "done".into(),
-                        title: if attach {
-                            "Security key attached to WSL".into()
-                        } else {
-                            "Security key back on Windows".into()
-                        },
+                        // Same format as the desktop Attach/Detach helper, without brand names.
+                        title: if attach { "Security key - attached".into() } else { "Security key - detached".into() },
                         message: format!(
                             "BUSID {b}. {}",
-                            if attach { "Ready for use in WSL." } else { "Available to Windows again." }
+                            if attach { "Ready for WSL USB access." } else { "Available to Windows again." }
                         ),
                         bus_id: b,
                     });
@@ -350,6 +347,198 @@ pub fn act(attach: bool, sel: &Selection) -> Result<Outcome> {
     Err(CoreError::usbipd(format!(
         "The usbipd command finished, but the result couldn't be confirmed within 6 seconds.\n\nLast check: {last}\n\nCheck the key's current state before trying again. A missing device is not treated as a successful detach."
     )))
+}
+
+// ---------------------------------------------------------------- WSL check
+//
+// usbipd can say "attached" while WSL can't actually use the key: after the
+// laptop slept, after WSL was restarted, or when WSL isn't running at all.
+// So Siakap also asks WSL itself. It never starts WSL to do that: only a
+// distro that is already running is asked, with fixed arguments (no shell).
+
+const WSL_TIMEOUT: Duration = Duration::from_secs(10);
+const REATTACH_SETTLE: Duration = Duration::from_secs(8);
+
+/// What WSL itself can see.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WslView {
+    pub running: bool,
+    /// The running distro that was asked.
+    pub distro: Option<String>,
+    /// Yubico devices (USB vendor 1050) Linux sees in that distro.
+    pub yubico_devices: usize,
+}
+
+/// The verdict shown in the Key window and after the laptop wakes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WslCheck {
+    /// Keys usbipd lists as attached to WSL.
+    pub attached: usize,
+    pub wsl: Option<WslView>,
+    /// None (fine), "stale" (WSL can't see an attached key) or "notRunning".
+    pub problem: Option<String>,
+    pub message: String,
+}
+
+/// Count `/sys/bus/usb/devices/<port>/idVendor` paths that `grep -l -x 1050` printed.
+pub fn parse_wsl_find(out: &str) -> usize {
+    let mut seen = std::collections::BTreeSet::new();
+    for line in out.lines() {
+        let l = line.trim();
+        let Some(rest) = l.strip_prefix("/sys/bus/usb/devices/") else { continue };
+        let Some(port) = rest.strip_suffix("/idVendor") else { continue };
+        if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '.')) {
+            seen.insert(port.to_string());
+        }
+    }
+    seen.len()
+}
+
+/// Pure: compare usbipd's view with WSL's.
+pub fn verdict(attached: usize, wsl: Option<&WslView>) -> (Option<&'static str>, String) {
+    if attached == 0 {
+        return (None, "No key is attached to WSL.".into());
+    }
+    match wsl {
+        Some(v) if !v.running => (
+            Some("notRunning"),
+            "usbipd says the security key is attached to WSL, but WSL isn't running, so nothing can use it. \
+             Open your WSL terminal and choose Re-attach, or Detach to give the key back to Windows."
+                .into(),
+        ),
+        Some(v) if v.yubico_devices < attached => (
+            Some("stale"),
+            format!(
+                "usbipd says the security key is attached to WSL, but WSL{} can't see it. This often happens after \
+                 the laptop sleeps or WSL restarts. Re-attach rebuilds the connection.",
+                v.distro.as_deref().map(|d| format!(" ({d})")).unwrap_or_default()
+            ),
+        ),
+        Some(v) => (
+            None,
+            format!("WSL{} can see the key.", v.distro.as_deref().map(|d| format!(" ({d})")).unwrap_or_default()),
+        ),
+        None => (None, "WSL wasn't checked.".into()),
+    }
+}
+
+fn wsl_exe() -> Option<String> {
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let p = std::path::Path::new(&root).join("System32").join("wsl.exe");
+        if p.is_file() {
+            return Some(p.to_string_lossy().to_string());
+        }
+    }
+    crate::process::which("wsl.exe")
+        .or_else(|| crate::process::which("wsl"))
+        .filter(|p| p.is_absolute())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+/// Ask a running WSL distro which Yubico devices it sees. Doesn't start WSL.
+pub fn wsl_view() -> Result<WslView> {
+    let exe = wsl_exe().ok_or_else(|| CoreError::usbipd("WSL isn't installed (wsl.exe was not found)."))?;
+    let list = run_capture_timeout(&exe, &["--list", "--running", "--quiet"], WSL_TIMEOUT)
+        .map_err(|e| CoreError::usbipd(format!("Could not ask WSL which distros are running: {e}")))?;
+    // With none running, wsl.exe prints a sentence (and fails); no names parse from it.
+    let Some(distro) = crate::pty::parse_wsl_list(&list.stdout).into_iter().next() else {
+        return Ok(WslView { running: false, distro: None, yubico_devices: 0 });
+    };
+    let out = run_capture_timeout(
+        &exe,
+        &[
+            "-d",
+            &distro,
+            "--exec",
+            "find",
+            "-L",
+            "/sys/bus/usb/devices",
+            "-mindepth",
+            "2",
+            "-maxdepth",
+            "2",
+            "-name",
+            "idVendor",
+            "-exec",
+            "grep",
+            "-l",
+            "-x",
+            "1050",
+            "{}",
+            "+",
+        ],
+        WSL_TIMEOUT,
+    )
+    .map_err(|e| CoreError::usbipd(format!("Could not ask WSL ({distro}) for its USB devices: {e}")))?;
+    Ok(WslView { running: true, yubico_devices: parse_wsl_find(&out.stdout), distro: Some(distro) })
+}
+
+/// usbipd's state plus WSL's own view. WSL is only asked when a key is attached.
+pub fn check_wsl() -> Result<WslCheck> {
+    let attached = state()?.iter().filter(|d| d.attached && d.bus_id.is_some()).count();
+    let wsl = if attached > 0 { Some(wsl_view()?) } else { None };
+    let (problem, message) = verdict(attached, wsl.as_ref());
+    Ok(WslCheck { attached, wsl, problem: problem.map(String::from), message })
+}
+
+/// Detach the selected key and attach it again, then confirm WSL sees it.
+/// Refuses (changing nothing) when WSL isn't running: attaching would fail.
+pub fn reattach(sel: &Selection) -> Result<Outcome> {
+    if !wsl_view()?.running {
+        return Err(CoreError::usbipd(
+            "WSL isn't running, so the key can't be attached to it. Open your WSL terminal, then choose Re-attach again. \
+             Nothing was changed.",
+        ));
+    }
+    let exe = usbipd()?;
+    let before = find_selected(&read_state(&exe, STATE_TIMEOUT)?, sel)?;
+    if before.attached {
+        act(false, sel)?;
+    }
+    // The BUSID can change while Windows re-detects the key: find it again by identity.
+    let now = read_state(&exe, STATE_TIMEOUT)?;
+    let again = check_post_state(&now, &before, false).map_err(|r| {
+        CoreError::usbipd(format!(
+            "The key was detached, but couldn't be found again to re-attach it: {r} It is now with Windows."
+        ))
+    })?;
+    let fresh = Selection {
+        bus_id: again.bus_id.clone().unwrap_or_default(),
+        instance_id: again.instance_id.clone(),
+        persisted_guid: again.persisted_guid.clone(),
+    };
+    let done = act(true, &fresh)?;
+    // Give Linux a moment to see the new device.
+    let start = Instant::now();
+    let mut seen = 0;
+    while start.elapsed() < REATTACH_SETTLE {
+        seen = wsl_view().map(|v| v.yubico_devices).unwrap_or(0);
+        if seen > 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Ok(Outcome {
+        kind: "done".into(),
+        title: if seen > 0 {
+            "Security key - re-attached".into()
+        } else {
+            "Security key - re-attached, but WSL can't see it yet".into()
+        },
+        message: if seen > 0 {
+            format!("BUSID {}. WSL can see the key again.", done.bus_id)
+        } else {
+            format!(
+                "BUSID {}. usbipd attached it, but WSL doesn't show it yet. Wait a few seconds and check again; \
+                 if it stays missing, restart WSL (wsl --shutdown) and attach again.",
+                done.bus_id
+            )
+        },
+        bus_id: done.bus_id,
+    })
 }
 
 #[cfg(test)]
@@ -468,5 +657,24 @@ mod tests {
             serde_json::to_value(o).unwrap(),
             serde_json::json!({"kind":"done","title":"t","message":"m","busId":"1-3"})
         );
+    }
+    #[test]
+    fn wsl_find_output_is_counted_strictly() {
+        let out = "/sys/bus/usb/devices/1-1/idVendor\n/sys/bus/usb/devices/1-1/idVendor\n/sys/bus/usb/devices/2-1.3/idVendor\n\
+                   /sys/bus/usb/devices/usb1/idVendor\n/etc/passwd\nfind: '/x': Permission denied\n";
+        assert_eq!(parse_wsl_find(out), 2);
+        assert_eq!(parse_wsl_find(""), 0);
+    }
+
+    #[test]
+    fn wsl_verdicts() {
+        let view = |running, n| WslView { running, distro: Some("OracleLinux_9_1".into()), yubico_devices: n };
+        assert_eq!(verdict(0, None).0, None, "nothing attached: WSL isn't asked");
+        assert_eq!(verdict(1, Some(&view(false, 0))).0, Some("notRunning"));
+        let (p, m) = verdict(1, Some(&view(true, 0)));
+        assert_eq!(p, Some("stale"));
+        assert!(m.contains("OracleLinux_9_1") && m.contains("Re-attach"));
+        assert_eq!(verdict(1, Some(&view(true, 1))).0, None);
+        assert_eq!(verdict(2, Some(&view(true, 1))).0, Some("stale"), "one of two attached keys is missing");
     }
 }

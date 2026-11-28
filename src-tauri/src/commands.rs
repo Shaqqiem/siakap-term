@@ -1753,15 +1753,39 @@ pub fn notice_settings(st: &AppState) -> Option<(bool, bool)> {
 /// A system notification, only while Siakap's window isn't in front (in front,
 /// the app shows its own notice).
 pub fn system_notify(app: &tauri::AppHandle, title: &str, body: &str) {
+    let _ = notify_inner(app, title, body, false);
+}
+
+/// Show a system notification. `always`: even while Siakap is in front (only
+/// the test button uses that).
+fn notify_inner(app: &tauri::AppHandle, title: &str, body: &str, always: bool) -> Res<()> {
     use tauri::Manager;
     use tauri_plugin_notification::NotificationExt;
-    let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+    let focused = !always && app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
     // Debug builds only: tests can pretend the window is in the background.
     #[cfg(debug_assertions)]
     let focused = focused && std::env::var_os("SIAKAP_TEST_BACKGROUND").is_none();
     if !focused {
-        let _ = app.notification().builder().title(title).body(body).show();
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|e| CoreError::invalid(format!("The system didn't take the notification: {e}")))?;
     }
+    Ok(())
+}
+
+/// Settings > Security key notices > Send a test notification. Changes no device.
+#[tauri::command]
+pub fn notify_test(app: tauri::AppHandle, st: State<'_, AppState>) -> Res<()> {
+    st.ensure_unlocked()?;
+    notify_inner(
+        &app,
+        "Security key notification test",
+        "Success notifications are working. No USB device was changed.",
+        true,
+    )
 }
 
 // ---------------------------------------------------------------- security key
@@ -1770,6 +1794,67 @@ pub fn system_notify(app: &tauri::AppHandle, title: &str, body: &str) {
 pub async fn security_key_state(st: State<'_, AppState>) -> Res<Vec<security_key::Device>> {
     st.ensure_unlocked()?;
     tauri::async_runtime::spawn_blocking(security_key::state).await.map_err(|e| CoreError::usbipd(e.to_string()))?
+}
+
+/// Does WSL itself see the keys usbipd says are attached? (Never starts WSL.)
+#[tauri::command]
+pub async fn security_key_wsl_check(st: State<'_, AppState>) -> Res<security_key::WslCheck> {
+    st.ensure_unlocked()?;
+    tauri::async_runtime::spawn_blocking(security_key::check_wsl).await.map_err(|e| CoreError::usbipd(e.to_string()))?
+}
+
+/// Detach and attach the selected key again, then confirm WSL sees it.
+#[tauri::command]
+pub async fn security_key_reattach(
+    app: tauri::AppHandle,
+    st: State<'_, AppState>,
+    device: security_key::Selection,
+) -> Res<security_key::Outcome> {
+    st.ensure_unlocked()?;
+    let r = tauri::async_runtime::spawn_blocking(move || security_key::reattach(&device))
+        .await
+        .map_err(|e| CoreError::usbipd(e.to_string()))?;
+    if let Ok(o) = &r {
+        if notice_settings(&st) == Some((true, true)) {
+            system_notify(&app, &o.title, &o.message);
+        }
+    }
+    // Siakap reported this itself; the watcher shouldn't announce the detach/attach again.
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        app.state::<AppState>().key_watch.lock().unwrap_or_else(|e| e.into_inner()).rebaseline();
+    });
+    r
+}
+
+/// After the computer wakes from sleep: if a key is attached to WSL but WSL
+/// can't see it, say so (in the app, and as a system notification while
+/// Siakap is in the background). Nothing is changed without a click.
+pub fn check_after_wake(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    let st = app.state::<AppState>();
+    if !matches!(notice_settings(&st), Some((true, _))) {
+        return;
+    }
+    let Ok(check) = security_key::check_wsl() else { return };
+    if let Some(problem) = &check.problem {
+        let title = if problem == "notRunning" {
+            "Security key attached, but WSL isn't running"
+        } else {
+            "Security key: WSL can't see it"
+        };
+        if let Some((true, true)) = notice_settings(&st) {
+            system_notify(app, title, &check.message);
+        }
+        let _ = app.emit("security-key-stale", serde_json::json!({ "title": title, "check": check }));
+    }
+}
+
+/// Debug builds only: tests can't put the computer to sleep.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn debug_simulate_wake(app: tauri::AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || check_after_wake(&app)).await;
 }
 
 #[tauri::command]
@@ -1788,6 +1873,13 @@ pub async fn security_key_action(
     let r = tauri::async_runtime::spawn_blocking(move || security_key::act(attach, &device))
         .await
         .map_err(|e| CoreError::usbipd(e.to_string()))?;
+    // A finished attach/detach also comes as a system notification if Siakap
+    // isn't the window in front by then ("already" and errors stay in the app).
+    if let Ok(o) = &r {
+        if o.kind == "done" && notice_settings(&st) == Some((true, true)) {
+            system_notify(&app, &o.title, &o.message);
+        }
+    }
     // Siakap reported this move itself; the watcher shouldn't announce it again.
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;

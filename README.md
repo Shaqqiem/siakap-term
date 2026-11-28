@@ -64,9 +64,13 @@ It runs on Linux too (build it from source).
   upload, download and delete too (links inside are never followed). Transfers stream in
   chunks, show progress and can be cancelled. An interrupted upload never damages the file already on the server, and
   Siakap asks before replacing an existing file.
-- **Security key notices.** *Touch your security key* while a sign-in waits for your YubiKey, and a notice when a
-  key is plugged in or removed, or (on Windows) moved to WSL and back, also by other tools. While Siakap is in the
-  background they also come as Windows or macOS notifications. Both can be turned off.
+- **Security key notices.** *Touch your security key* while a sign-in waits for you, and a notice when a key is plugged
+  in or removed, or (on Windows) moved to WSL and back, also by other tools. While Siakap is in the background they
+  also come as Windows or macOS notifications. Settings has a *Send a test notification* button. Both can be turned
+  off.
+- **A key that looks attached but doesn't work.** After sleep or a WSL restart, usbipd can say a key is attached while
+  WSL can't see it. The Key window checks WSL itself, says so, and **Re-attach** fixes it. After the computer wakes,
+  Siakap checks and tells you. It never starts WSL to check, and never changes anything without a click.
 - **Security keys in WSL (Windows).** The Key button lists your connected security keys, and lets you attach one to WSL or
   detach it back to Windows with `usbipd`. Siakap checks afterwards that the key really moved.
 - **Themes that reskin everything.** A theme colours the terminals, the whole app (light themes give a light app) and

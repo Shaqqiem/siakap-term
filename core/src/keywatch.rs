@@ -20,6 +20,8 @@ pub struct Key {
     pub name: String,
     /// Windows only: attached to WSL with usbipd (None where unknown).
     pub attached: Option<bool>,
+    /// Windows only: usbipd's BUSID, when known.
+    pub bus: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,30 +36,33 @@ pub enum KeyEvent {
     /// Moved to WSL (usbipd attach), by Siakap or any other tool.
     Attached {
         name: String,
+        bus: Option<String>,
     },
     /// Back to Windows (usbipd detach).
     Detached {
         name: String,
+        bus: Option<String>,
     },
 }
 
 impl KeyEvent {
+    /// Titles and texts follow the desktop Attach/Detach helper's format
+    /// ("Security key - attached", "BUSID 1-3. Ready for WSL USB access."), without brand names.
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Plugged { .. } => "Security key connected",
-            Self::Removed { .. } => "Security key removed",
-            Self::Attached { .. } => "Security key moved to WSL",
-            Self::Detached { .. } => "Security key back on Windows",
+            Self::Plugged { .. } => "Security key - connected",
+            Self::Removed { .. } => "Security key - removed",
+            Self::Attached { .. } => "Security key - attached",
+            Self::Detached { .. } => "Security key - detached",
         }
     }
     pub fn text(&self) -> String {
+        let bus = |b: &Option<String>| b.as_ref().map(|b| format!("BUSID {b}. ")).unwrap_or_default();
         match self {
-            Self::Plugged { name } => format!("{name} was plugged in."),
-            Self::Removed { name } => format!("{name} was unplugged."),
-            Self::Attached { name } => {
-                format!("{name} is now attached to WSL. Windows can't use it until it's detached.")
-            }
-            Self::Detached { name } => format!("{name} is available to Windows again."),
+            Self::Plugged { .. } => "A security key was plugged in.".into(),
+            Self::Removed { .. } => "A security key was unplugged.".into(),
+            Self::Attached { bus: b, .. } => format!("{}Ready for WSL USB access.", bus(b)),
+            Self::Detached { bus: b, .. } => format!("{}Available to Windows again.", bus(b)),
         }
     }
 }
@@ -72,12 +77,14 @@ pub fn diff(before: &[Key], after: &[Key]) -> Vec<KeyEvent> {
             None => {
                 out.push(KeyEvent::Plugged { name: k.name.clone() });
                 if k.attached == Some(true) {
-                    out.push(KeyEvent::Attached { name: k.name.clone() });
+                    out.push(KeyEvent::Attached { name: k.name.clone(), bus: k.bus.clone() });
                 }
             }
             Some(old) => match (old.attached, k.attached) {
-                (Some(false) | None, Some(true)) => out.push(KeyEvent::Attached { name: k.name.clone() }),
-                (Some(true), Some(false)) => out.push(KeyEvent::Detached { name: k.name.clone() }),
+                (Some(false) | None, Some(true)) => {
+                    out.push(KeyEvent::Attached { name: k.name.clone(), bus: k.bus.clone() })
+                }
+                (Some(true), Some(false)) => out.push(KeyEvent::Detached { name: k.name.clone(), bus: k.bus.clone() }),
                 _ => {}
             },
         }
@@ -90,16 +97,10 @@ pub fn diff(before: &[Key], after: &[Key]) -> Vec<KeyEvent> {
     out
 }
 
-/// A friendly name from the USB product id (Windows gives only generic names).
-pub fn name_for_pid(pid: u16) -> &'static str {
-    match pid {
-        0x0120 => "Security Key by Yubico",
-        0x0110..=0x0116 => "YubiKey NEO",
-        0x0401..=0x0407 => "YubiKey",
-        0x0410 => "YubiKey Plus",
-        0x0420 => "Security Key by Yubico",
-        _ => "Yubico key",
-    }
+/// The name shown for a key. Always generic: product and brand names are
+/// never put on screen.
+pub fn name_for_pid(_pid: u16) -> &'static str {
+    "Security key"
 }
 
 /// Parse `USB\VID_1050&PID_0407\...` (whole devices only, not `&MI_` interfaces).
@@ -133,8 +134,9 @@ pub fn parse_ioreg(text: &str) -> Vec<Key> {
         }
         if vendor == Some(u32::from(YUBICO_VID)) {
             let head = block.lines().next().unwrap_or("").split("  <").next().unwrap_or("").trim().to_string();
-            let name = clean_name(name.as_deref().unwrap_or("Yubico key"));
-            out.push(Key { id: format!("mac:{}", location.unwrap_or(head)), name, attached: None });
+            let _ = name; // the device's own product name is not shown
+            let name = name_for_pid(0).to_string();
+            out.push(Key { id: format!("mac:{}", location.unwrap_or(head)), name, attached: None, bus: None });
         }
     }
     out
@@ -154,22 +156,11 @@ pub fn read_sysfs(root: &std::path::Path) -> Vec<Key> {
             continue;
         }
         let pid = read("idProduct").and_then(|p| u16::from_str_radix(&p, 16).ok()).unwrap_or(0);
-        let name = clean_name(&read("product").unwrap_or_else(|| name_for_pid(pid).to_string()));
-        out.push(Key { id: format!("linux:{dir}"), name, attached: None });
+        let name = name_for_pid(pid).to_string();
+        out.push(Key { id: format!("linux:{dir}"), name, attached: None, bus: None });
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
-}
-
-/// No control characters or markup-ish text from a device's own name.
-fn clean_name(s: &str) -> String {
-    let n: String = s.chars().filter(|c| !c.is_control()).take(60).collect();
-    let n = n.trim();
-    if n.is_empty() {
-        "Yubico key".into()
-    } else {
-        n.to_string()
-    }
 }
 
 #[cfg(windows)]
@@ -209,7 +200,12 @@ fn windows_present() -> Vec<Key> {
             let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
             let id = String::from_utf16_lossy(&buf[..len]);
             if let Some(pid) = pid_from_instance(&id) {
-                out.push(Key { id: id.to_ascii_uppercase(), name: name_for_pid(pid).into(), attached: None });
+                out.push(Key {
+                    id: id.to_ascii_uppercase(),
+                    name: name_for_pid(pid).into(),
+                    attached: None,
+                    bus: None,
+                });
             }
         }
         SetupDiDestroyDeviceInfoList(set);
@@ -222,7 +218,7 @@ pub struct Watcher {
     last: Option<Vec<Key>>,
     /// Windows: usbipd's attach state per key id, and when it was read.
     #[cfg_attr(not(windows), allow(dead_code))]
-    usbipd: BTreeMap<String, bool>,
+    usbipd: BTreeMap<String, (bool, Option<String>)>,
     #[cfg_attr(not(windows), allow(dead_code))]
     usbipd_read: Option<Instant>,
     #[cfg_attr(windows, allow(dead_code))]
@@ -283,13 +279,21 @@ impl Watcher {
                 self.read_usbipd();
             }
             for k in &mut keys {
-                k.attached = self.usbipd.get(&k.id).copied();
+                if let Some((attached, bus)) = self.usbipd.get(&k.id) {
+                    k.attached = Some(*attached);
+                    k.bus = bus.clone();
+                }
             }
             // A key attached to WSL may drop out of Windows' own list; usbipd still sees it.
-            for (id, attached) in &self.usbipd {
+            for (id, (attached, bus)) in &self.usbipd {
                 if *attached && !keys.iter().any(|k| &k.id == id) {
                     let pid = pid_from_instance(id).unwrap_or(0);
-                    keys.push(Key { id: id.clone(), name: name_for_pid(pid).into(), attached: Some(true) });
+                    keys.push(Key {
+                        id: id.clone(),
+                        name: name_for_pid(pid).into(),
+                        attached: Some(true),
+                        bus: bus.clone(),
+                    });
                 }
             }
             keys
@@ -321,7 +325,7 @@ impl Watcher {
                 self.usbipd = devs
                     .into_iter()
                     .filter(|d| d.bus_id.is_some())
-                    .map(|d| (d.instance_id.to_ascii_uppercase(), d.attached))
+                    .map(|d| (d.instance_id.to_ascii_uppercase(), (d.attached, d.bus_id.clone())))
                     .collect();
             }
             // Not installed, or failed: attach state unknown.
@@ -342,7 +346,7 @@ mod tests {
     use super::*;
 
     fn key(id: &str, attached: Option<bool>) -> Key {
-        Key { id: id.into(), name: format!("key {id}"), attached }
+        Key { id: id.into(), name: format!("key {id}"), attached, bus: Some("1-3".into()) }
     }
 
     #[test]
@@ -352,17 +356,34 @@ mod tests {
         assert_eq!(diff(std::slice::from_ref(&a), &[]), vec![KeyEvent::Removed { name: "key a".into() }]);
         assert_eq!(
             diff(std::slice::from_ref(&a), &[key("a", Some(true))]),
-            vec![KeyEvent::Attached { name: "key a".into() }]
+            vec![KeyEvent::Attached { name: "key a".into(), bus: Some("1-3".into()) }]
         );
         assert_eq!(
             diff(&[key("a", Some(true))], std::slice::from_ref(&a)),
-            vec![KeyEvent::Detached { name: "key a".into() }]
+            vec![KeyEvent::Detached { name: "key a".into(), bus: Some("1-3".into()) }]
         );
         // Unknown attach state (no usbipd) is never read as "detached".
         assert!(diff(&[key("a", Some(true))], &[key("a", None)]).is_empty());
         assert!(diff(std::slice::from_ref(&a), std::slice::from_ref(&a)).is_empty());
         // Plugged in while already attached (usbipd auto-attach).
         assert_eq!(diff(&[], &[key("b", Some(true))]).len(), 2);
+        // The helper's format, with no brand or product names.
+        let ev = KeyEvent::Attached { name: "Security key".into(), bus: Some("1-3".into()) };
+        assert_eq!(
+            (ev.title(), ev.text().as_str()),
+            ("Security key - attached", "BUSID 1-3. Ready for WSL USB access.")
+        );
+        let ev = KeyEvent::Detached { name: "Security key".into(), bus: None };
+        assert_eq!(ev.text(), "Available to Windows again.");
+        for ev in [
+            KeyEvent::Plugged { name: name_for_pid(0x0407).into() },
+            KeyEvent::Removed { name: name_for_pid(0x0407).into() },
+            KeyEvent::Attached { name: name_for_pid(0x0407).into(), bus: None },
+            KeyEvent::Detached { name: name_for_pid(0x0407).into(), bus: None },
+        ] {
+            let all = format!("{} {}", ev.title(), ev.text()).to_lowercase();
+            assert!(!all.contains("yubi"), "brand name on screen: {all}");
+        }
     }
 
     #[test]
@@ -372,9 +393,7 @@ mod tests {
         assert_eq!(pid_from_instance(r"USB\VID_1050&PID_0407&MI_01\6&1&0&0001"), None, "an interface, not the key");
         assert_eq!(pid_from_instance(r"USB\VID_046D&PID_C52B\5&1"), None);
         assert_eq!(pid_from_instance(r"HID\VID_1050&PID_0407&MI_00\7&1"), None);
-        assert_eq!(name_for_pid(0x0407), "YubiKey");
-        assert_eq!(name_for_pid(0x0120), "Security Key by Yubico");
-        assert_eq!(name_for_pid(0x0116), "YubiKey NEO");
+        assert_eq!(name_for_pid(0x0407), "Security key");
     }
 
     #[test]
@@ -395,7 +414,10 @@ mod tests {
     |   }
 "#;
         let keys = parse_ioreg(text);
-        assert_eq!(keys, vec![Key { id: "mac:17825792".into(), name: "YubiKey OTP+FIDO+CCID".into(), attached: None }]);
+        assert_eq!(
+            keys,
+            vec![Key { id: "mac:17825792".into(), name: "Security key".into(), attached: None, bus: None }]
+        );
     }
 
     // The watcher reads sysfs on Linux only (ioreg on a Mac, the device list on Windows).
@@ -415,13 +437,13 @@ mod tests {
         assert!(w.poll().is_empty(), "the first look only learns the state");
         mk("1-3", "1050", "YubiKey OTP+FIDO+CCID");
         mk("1-3:1.0", "1050", "interface"); // interfaces are ignored
-        assert_eq!(w.poll(), vec![KeyEvent::Plugged { name: "YubiKey OTP+FIDO+CCID".into() }]);
+        assert_eq!(w.poll(), vec![KeyEvent::Plugged { name: "Security key".into() }]);
         assert!(w.poll().is_empty());
         std::fs::remove_dir_all(d.path().join("1-3")).unwrap();
-        assert_eq!(w.poll(), vec![KeyEvent::Removed { name: "YubiKey OTP+FIDO+CCID".into() }]);
+        assert_eq!(w.poll(), vec![KeyEvent::Removed { name: "Security key".into() }]);
         mk("1-4", "1050", "bad\u{7}name");
         w.rebaseline();
         assert!(w.poll().is_empty(), "rebaseline swallows what was already reported");
-        assert_eq!(read_sysfs(d.path())[0].name, "badname");
+        assert_eq!(read_sysfs(d.path())[0].name, "Security key", "the device's own name is never shown");
     }
 }
