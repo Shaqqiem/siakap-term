@@ -398,6 +398,8 @@ mod tests {
         assert_eq!(keys, vec![Key { id: "mac:17825792".into(), name: "YubiKey OTP+FIDO+CCID".into(), attached: None }]);
     }
 
+    // The watcher reads sysfs on Linux only (ioreg on a Mac, the device list on Windows).
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn linux_sysfs_and_polling() {
         let d = tempfile::tempdir().unwrap();
