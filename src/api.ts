@@ -170,6 +170,8 @@ export interface Settings {
   middleClickClose: boolean;
   confirmQuit: boolean;
   notifyBackground: boolean;
+  keyNotices: boolean;
+  systemNotifications: boolean;
   startMaximized: boolean;
   sshKeepaliveSecs: number;
   sshConnectTimeoutSecs: number;
@@ -310,7 +312,7 @@ export const api = {
     cols: number,
     rows: number,
     channel: Channel<TermOut>,
-    prompts: Channel<KbdRequest | { forwards: ForwardStatus[] }>,
+    prompts: Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>,
     password?: string,
     passphrase?: string,
   ) => invoke<number>("term_open_ssh", { sessionId, cols, rows, channel, prompts, password, passphrase }),

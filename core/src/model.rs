@@ -475,6 +475,11 @@ pub struct Settings {
     pub confirm_quit: bool,
     /// Show a message when a command finishes in a tab you're not looking at.
     pub notify_background: bool,
+    /// Notices when a security key is plugged in, removed, moved to WSL or
+    /// back, or waits for a touch while signing in.
+    pub key_notices: bool,
+    /// Also show notices as system notifications while Siakap is in the background.
+    pub system_notifications: bool,
     pub start_maximized: bool,
     // ---- connections
     /// SSH keep-alive interval in seconds (0 = off).
@@ -595,6 +600,8 @@ impl Default for Settings {
             middle_click_close: true,
             confirm_quit: true,
             notify_background: true,
+            key_notices: true,
+            system_notifications: true,
             start_maximized: false,
             ssh_keepalive_secs: 30,
             ssh_connect_timeout_secs: 20,

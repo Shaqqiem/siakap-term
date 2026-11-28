@@ -61,7 +61,12 @@ pub struct ConnectParams {
     pub prompter: Option<Prompter>,
     /// Reach this host through another SSH server first (ProxyJump).
     pub jump: Option<Box<ConnectParams>>,
+    /// Told when a FIDO security key (via the agent) waits for a touch:
+    /// `Some("user@host")` when it starts waiting, `None` when it's done.
+    pub on_touch: Option<TouchNotice>,
 }
+
+pub type TouchNotice = Arc<dyn Fn(Option<String>) + Send + Sync>;
 
 /// Most jump hosts in a chain (a → b → c → target).
 pub const MAX_JUMPS: usize = 4;
@@ -462,7 +467,8 @@ async fn authenticate(h: &mut Handle<Client>, p: &ConnectParams) -> Result<()> {
 
     if use_agent {
         tried.push("agent");
-        if try_agents(h, &p.user).await? {
+        let server = format!("{}@{}", p.user, p.host);
+        if try_agents(h, &p.user, &server, p.on_touch.as_ref()).await? {
             return Ok(());
         }
     }
@@ -522,17 +528,17 @@ async fn authenticate(h: &mut Handle<Client>, p: &ConnectParams) -> Result<()> {
 }
 
 /// Try every identity in the available agents. Returns Ok(true) on success.
-async fn try_agents(h: &mut Handle<Client>, user: &str) -> Result<bool> {
+async fn try_agents(h: &mut Handle<Client>, user: &str, server: &str, touch: Option<&TouchNotice>) -> Result<bool> {
     #[cfg(windows)]
     {
         use russh::keys::agent::client::AgentClient;
         if let Ok(a) = AgentClient::connect_named_pipe(OPENSSH_AGENT_PIPE).await {
-            if try_agent(h, user, a.dynamic()).await? {
+            if try_agent(h, user, a.dynamic(), server, touch).await? {
                 return Ok(true);
             }
         }
         if let Ok(a) = AgentClient::connect_pageant().await {
-            if try_agent(h, user, a.dynamic()).await? {
+            if try_agent(h, user, a.dynamic(), server, touch).await? {
                 return Ok(true);
             }
         }
@@ -541,7 +547,7 @@ async fn try_agents(h: &mut Handle<Client>, user: &str) -> Result<bool> {
     {
         use russh::keys::agent::client::AgentClient;
         if let Ok(a) = AgentClient::connect_env().await {
-            if try_agent(h, user, a.dynamic()).await? {
+            if try_agent(h, user, a.dynamic(), server, touch).await? {
                 return Ok(true);
             }
         }
@@ -549,10 +555,22 @@ async fn try_agents(h: &mut Handle<Client>, user: &str) -> Result<bool> {
     Ok(false)
 }
 
+/// FIDO/U2F keys (`sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`)
+/// need a touch on the security key for every signature.
+fn is_fido(key: &PublicKey) -> bool {
+    key.algorithm().as_str().starts_with("sk-")
+}
+
 type DynAgent =
     russh::keys::agent::client::AgentClient<Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin + 'static>>;
 
-async fn try_agent(h: &mut Handle<Client>, user: &str, mut agent: DynAgent) -> Result<bool> {
+async fn try_agent(
+    h: &mut Handle<Client>,
+    user: &str,
+    mut agent: DynAgent,
+    server: &str,
+    touch: Option<&TouchNotice>,
+) -> Result<bool> {
     let ids = match tokio::time::timeout(Duration::from_secs(5), agent.request_identities()).await {
         Ok(Ok(ids)) => ids,
         _ => return Ok(false),
@@ -560,10 +578,18 @@ async fn try_agent(h: &mut Handle<Client>, user: &str, mut agent: DynAgent) -> R
     for id in ids {
         let russh::keys::agent::AgentIdentity::PublicKey { key, .. } = id else { continue };
         let hash = if key.algorithm().is_rsa() { h.best_supported_rsa_hash().await?.flatten() } else { None };
-        // A FIDO key waits for a touch here; give the user time.
-        match tokio::time::timeout(Duration::from_secs(60), h.authenticate_publickey_with(user, key, hash, &mut agent))
-            .await
-        {
+        // A FIDO key waits for a touch here; give the user time, and say so.
+        let fido = is_fido(&key);
+        if let (true, Some(t)) = (fido, touch) {
+            t(Some(server.to_string()));
+        }
+        let r =
+            tokio::time::timeout(Duration::from_secs(60), h.authenticate_publickey_with(user, key, hash, &mut agent))
+                .await;
+        if let (true, Some(t)) = (fido, touch) {
+            t(None);
+        }
+        match r {
             Ok(Ok(r)) if auth_ok(&r) => return Ok(true),
             Ok(Ok(_)) => continue,
             Ok(Err(_)) => continue,
@@ -579,6 +605,16 @@ mod tests {
 
     fn pk(fp: &str, t: &str) -> PresentedKey {
         PresentedKey { key_type: t.into(), fingerprint: fp.into(), public_key: format!("{t} {fp}") }
+    }
+
+    #[test]
+    fn fido_keys_are_recognised() {
+        let sk = PublicKey::from_openssh("sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAABHNzaDo=").unwrap();
+        assert!(is_fido(&sk));
+        let plain =
+            PublicKey::from_openssh("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl")
+                .unwrap();
+        assert!(!is_fido(&plain));
     }
 
     #[test]

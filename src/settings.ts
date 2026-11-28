@@ -1,6 +1,6 @@
 // Settings, shown as its own tab: a section list on the left (with search) and
 // compact rows on the right. Every change is saved straight away.
-import { isMac, keyLabel } from "./platform";
+import { isMac, isWindows, keyLabel } from "./platform";
 import { icon, iconPackFor, iconVariant, type IconPack } from "./icons";
 
 const PACK_NAMES: Record<IconPack, string> = { line: "Line", solid: "Solid", pixel: "Pixel", tiles: "Tiles", neon: "Neon", iso: "Isometric 3D", badges: "Badges", doodle: "Doodle", emoji: "Emoji" };
@@ -880,6 +880,15 @@ export class SettingsPanel {
       this.choice("autoLockMinutes", "Lock the app", "When nobody has used Siakap for this long.", lockChoices, (v) => Number(v)),
       this.toggle("lockDisconnects", "Disconnect all sessions when Siakap locks", "Off: terminals keep running but stay hidden until you unlock."),
       this.toggle("lockOnMinimize", "Lock when the window is minimised"),
+      this.sub("Security key notices"),
+      this.toggle(
+        "keyNotices",
+        "Tell me about my security key",
+        isWindows
+          ? "When a YubiKey is plugged in or removed, moved to WSL or back to Windows (by Siakap or any other tool), and when signing in waits for you to touch it."
+          : "When a YubiKey is plugged in or removed, and when signing in waits for you to touch it.",
+      ),
+      this.toggle("systemNotifications", `Also as ${isMac ? "macOS" : isWindows ? "Windows" : "system"} notifications`, "Only while Siakap isn't the window in front; otherwise Siakap shows them itself."),
     );
     return rows;
   }

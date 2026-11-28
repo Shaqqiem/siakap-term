@@ -52,6 +52,8 @@ pub struct AppState {
     /// Password attempts run one at a time, so firing many at once can't
     /// skip the growing delay between them.
     pub unlock_gate: tokio::sync::Mutex<()>,
+    /// Watches for security keys being plugged in, removed or moved to WSL.
+    pub key_watch: Mutex<siakap_core::keywatch::Watcher>,
     /// Keyboard-interactive questions waiting for the user's answers.
     pub kbd_waiters: Mutex<HashMap<u32, KbdReply>>,
     next_kbd: AtomicU32,
@@ -71,6 +73,7 @@ impl AppState {
             pending_host_keys: Mutex::new(HashMap::new()),
             unlock_failures: AtomicU32::new(0),
             unlock_gate: tokio::sync::Mutex::new(()),
+            key_watch: Mutex::new(key_watcher()),
             kbd_waiters: Mutex::new(HashMap::new()),
             next_kbd: AtomicU32::new(1),
         }
@@ -209,6 +212,15 @@ impl AppState {
         }
         self.terms.lock().unwrap_or_else(|e| e.into_inner()).remove(&id)
     }
+}
+
+/// Debug builds only: tests can point the key watcher at a fake USB device folder.
+fn key_watcher() -> siakap_core::keywatch::Watcher {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("SIAKAP_TEST_USB_SYSFS") {
+        return siakap_core::keywatch::Watcher::with_sysfs(dir);
+    }
+    siakap_core::keywatch::Watcher::new()
 }
 
 #[cfg(test)]
