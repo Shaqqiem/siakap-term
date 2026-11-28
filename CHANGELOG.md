@@ -4,6 +4,20 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.1] - 2026-11-28
+
+**Security key notices.**
+
+### New
+- **Touch your security key:** while signing in waits for you to touch a FIDO security key (a YubiKey used through
+  the SSH agent), the terminal shows *Touch your security key* until you do.
+- **Plugged in and removed:** Siakap tells you when a YubiKey is connected or unplugged.
+- **Moved to WSL and back (Windows):** Siakap tells you when a key is attached to WSL or detached back to Windows,
+  also when another tool (such as `usbipd` in a terminal) moved it.
+- **System notifications:** while Siakap isn't the window in front, these notices also appear as Windows (or macOS)
+  notifications.
+- Both can be turned off in Settings → Security → *Security key notices*. Nothing is shown while Siakap is locked.
+
 ## [0.9.0] - 2026-11-28
 
 **Siakap on the Mac, two-step sign-in, whole-folder transfers, jump hosts and port forwarding.**
@@ -443,6 +457,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.8.5...v0.9.0
 [0.8.5]: https://github.com/Shaqqiem/siakap-term/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/Shaqqiem/siakap-term/compare/v0.8.3...v0.8.4

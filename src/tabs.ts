@@ -594,6 +594,20 @@ export class TabManager {
   }
 
   /** Keyboard-interactive questions (one-time codes, 2FA) asked while signing in. */
+  /** "Touch your security key" over the pane while a FIDO key waits. */
+  private touchNotice(pane: Pane, server: string | null) {
+    pane.el.querySelector(".touch-notice")?.remove();
+    if (!server || pane.disposed || this.settings?.keyNotices === false) return;
+    pane.el.append(
+      h(
+        "div",
+        { class: "touch-notice", role: "status" },
+        h("span", { class: "touch-key" }, icon("key", 28)),
+        h("div", {}, h("strong", {}, "Touch your security key"), h("div", { class: "small muted" }, `Signing in to ${server}. The key's light blinks until you touch it.`)),
+      ),
+    );
+  }
+
   /** Which port forwards started with this connection. */
   private showForwards(pane: Pane, list: ForwardStatus[]) {
     pane.forwards = list;
@@ -603,10 +617,11 @@ export class TabManager {
     for (const f of bad) toast(`${f.text} didn't start: ${f.error ?? "unknown error"}`, "error", 10000);
   }
 
-  private promptChannel(pane: Pane, session: RedactedSession): Channel<KbdRequest | { forwards: ForwardStatus[] }> {
-    const ch = new Channel<KbdRequest | { forwards: ForwardStatus[] }>();
+  private promptChannel(pane: Pane, session: RedactedSession): Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }> {
+    const ch = new Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>();
     ch.onmessage = async (msg) => {
       if ("forwards" in msg) return this.showForwards(pane, msg.forwards);
+      if ("touch" in msg) return this.touchNotice(pane, msg.touch);
       const req = msg;
       if (pane.disposed) return void api.sshPromptAnswer(req.id, null).catch(() => {});
       const answers = await modal<string[] | null>(

@@ -45,6 +45,7 @@ fn params(t: &Target, known: Vec<KnownHost>, password: Option<&str>) -> ConnectP
         connect_timeout_secs: 20,
         prompter: None,
         jump: None,
+        on_touch: None,
     }
 }
 

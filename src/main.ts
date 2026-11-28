@@ -347,6 +347,13 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.9.1",
+    title: "Security key notices",
+    text: "Siakap now tells you when your YubiKey waits for a touch while signing in, when it's plugged in or removed, and (on Windows) when it moves to WSL or back. While Siakap is in the background, these also come as system notifications. Turn them off under Security key notices.",
+    target: "#set-security",
+    before: () => openSettings("security"),
+  },
+  {
     since: "0.9.0",
     title: "Find in the terminal",
     text: `Press ${isMac ? "⌘F" : "Ctrl+Shift+F"} in a terminal to search everything it has shown. Enter goes to the next match, Shift+Enter to the previous one; Aa matches case, ab whole words, .* a regular expression.`,
@@ -1148,6 +1155,19 @@ tabs.onConnected = async (pane) => {
   }
   await runner.run({ name: `Startup: ${ses.name}`, script }, pane, { quiet: true });
 };
+
+// Security key plugged in / removed / moved to WSL and back (the backend
+// only sends these while unlocked and with the notice setting on).
+void listen<{ event: { kind: string }; title: string; text: string }>("security-key", (e) => {
+  const k = e.payload.event.kind;
+  keyNotice(e.payload.title, e.payload.text, k === "removed" ? "info" : "ok");
+});
+
+function keyNotice(title: string, text: string, kind: "ok" | "info") {
+  const t = h("div", { class: `toast key-toast ${kind}` }, h("span", { class: "key-toast-icon" }, icon("key", 18)), h("div", {}, h("strong", {}, title), h("div", { class: "small" }, text)));
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), 6000);
+}
 
 void listen("vault-locked", () => showLock(lockMode(), passwordless ? "" : "Locked after inactivity."));
 

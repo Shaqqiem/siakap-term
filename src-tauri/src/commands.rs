@@ -863,6 +863,7 @@ pub async fn term_open_ssh(
 ) -> Res<u32> {
     st.ensure_unlocked()?;
     let prompter = kbd_prompter(app.clone(), prompts.clone());
+    let touch = touch_notice(app.clone(), prompts.clone());
     let (params, forwards) = {
         let v = st.vault();
         let d = v.data()?;
@@ -871,7 +872,8 @@ pub async fn term_open_ssh(
             return Err(CoreError::invalid("Not an SSH session."));
         }
         let saved = d.secrets.get(&s.id).and_then(|x| x.password.clone()).filter(|p| !p.is_empty());
-        let mut params = connect_params(d, s, password.filter(|p| !p.is_empty()).or(saved), passphrase, &prompter);
+        let mut params =
+            connect_params(d, s, password.filter(|p| !p.is_empty()).or(saved), passphrase, &prompter, &touch);
         // Jump hosts, nearest to the target first. Each uses its own saved
         // password (or agent / key); a loop or a missing session is an error.
         let mut chain = vec![s.id.clone()];
@@ -888,13 +890,20 @@ pub async fn term_open_ssh(
                 CoreError::invalid("This session's jump host no longer exists. Edit the session to pick another.")
             })?;
             let jpw = d.secrets.get(&j.id).and_then(|x| x.password.clone()).filter(|p| !p.is_empty());
-            tail.jump = Some(Box::new(connect_params(d, j, jpw, None, &prompter)));
+            tail.jump = Some(Box::new(connect_params(d, j, jpw, None, &prompter, &touch)));
             tail = tail.jump.as_deref_mut().expect("just set");
             chain.push(jid);
             next = j.jump_session.clone();
         }
         (params, s.forwards.clone())
     };
+    // Debug builds only: tests can't touch a real security key.
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("SIAKAP_TEST_TOUCH_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        touch(Some(format!("{}@{}", params.user, params.host)));
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        touch(None);
+    }
     let conn = match SshConnection::connect(params).await {
         Ok(c) => c,
         Err(e) => {
@@ -925,6 +934,7 @@ fn connect_params(
     password: Option<String>,
     passphrase: Option<String>,
     prompter: &ssh::Prompter,
+    touch: &ssh::TouchNotice,
 ) -> ConnectParams {
     ConnectParams {
         host: s.host.clone(),
@@ -939,7 +949,24 @@ fn connect_params(
         connect_timeout_secs: d.settings.ssh_connect_timeout_secs,
         prompter: Some(prompter.clone()),
         jump: None,
+        on_touch: Some(touch.clone()),
     }
+}
+
+/// "Touch your security key": `{touch: "user@host"}` while a FIDO key waits,
+/// `{touch: null}` when it's done; also a system notification when Siakap is
+/// in the background (if those are on).
+fn touch_notice(app: tauri::AppHandle, ch: Channel<serde_json::Value>) -> ssh::TouchNotice {
+    Arc::new(move |server: Option<String>| {
+        use tauri::Manager;
+        let _ = ch.send(serde_json::json!({ "touch": server }));
+        if let Some(server) = server {
+            let st = app.state::<AppState>();
+            if let Some((true, true)) = notice_settings(&st) {
+                system_notify(&app, "Touch your security key", &format!("Siakap is signing in to {server}."));
+            }
+        }
+    })
 }
 
 /// Ask the user the server's keyboard-interactive questions through the web
@@ -1713,6 +1740,30 @@ pub async fn fonts_list(st: State<'_, AppState>) -> Res<Vec<siakap_core::fonts::
         .map_err(|e| CoreError::invalid(e.to_string()))
 }
 
+// ---------------------------------------------------------------- notices
+
+/// The two notice settings, or None while the vault is locked (nothing is
+/// shown then: the settings, and what's connected, stay private).
+pub fn notice_settings(st: &AppState) -> Option<(bool, bool)> {
+    let v = st.vault();
+    let d = v.data().ok()?;
+    Some((d.settings.key_notices, d.settings.system_notifications))
+}
+
+/// A system notification, only while Siakap's window isn't in front (in front,
+/// the app shows its own notice).
+pub fn system_notify(app: &tauri::AppHandle, title: &str, body: &str) {
+    use tauri::Manager;
+    use tauri_plugin_notification::NotificationExt;
+    let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+    // Debug builds only: tests can pretend the window is in the background.
+    #[cfg(debug_assertions)]
+    let focused = focused && std::env::var_os("SIAKAP_TEST_BACKGROUND").is_none();
+    if !focused {
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+}
+
 // ---------------------------------------------------------------- security key
 
 #[tauri::command]
@@ -1723,6 +1774,7 @@ pub async fn security_key_state(st: State<'_, AppState>) -> Res<Vec<security_key
 
 #[tauri::command]
 pub async fn security_key_action(
+    app: tauri::AppHandle,
     st: State<'_, AppState>,
     action: String,
     device: security_key::Selection,
@@ -1733,7 +1785,13 @@ pub async fn security_key_action(
         "detach" => false,
         _ => return Err(CoreError::usbipd("Unknown action.")),
     };
-    tauri::async_runtime::spawn_blocking(move || security_key::act(attach, &device))
+    let r = tauri::async_runtime::spawn_blocking(move || security_key::act(attach, &device))
         .await
-        .map_err(|e| CoreError::usbipd(e.to_string()))?
+        .map_err(|e| CoreError::usbipd(e.to_string()))?;
+    // Siakap reported this move itself; the watcher shouldn't announce it again.
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        app.state::<AppState>().key_watch.lock().unwrap_or_else(|e| e.into_inner()).rebaseline();
+    });
+    r
 }

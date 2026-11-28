@@ -69,6 +69,7 @@ pub fn run() {
     }));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         // The web view may only show the app's own bundled pages: no
         // navigating to remote sites, ever (links in terminal output included).
         .plugin(
@@ -94,6 +95,28 @@ pub fn run() {
             }
             let _ = CRASH_LOG.set(crashes);
             app.manage(state::AppState::new(dir.join("vault.json")));
+
+            // Security key notices: plugged in, removed, moved to WSL and back.
+            // Looks every 2 s, locally only. Nothing is shown while locked.
+            let handle = app.handle().clone();
+            std::thread::Builder::new().name("key-watch".into()).spawn(move || loop {
+                let st = handle.state::<state::AppState>();
+                let events = st.key_watch.lock().unwrap_or_else(|e| e.into_inner()).poll();
+                if !events.is_empty() {
+                    if let Some((true, system)) = commands::notice_settings(&st) {
+                        for ev in events {
+                            if system {
+                                commands::system_notify(&handle, ev.title(), &ev.text());
+                            }
+                            let _ = handle.emit(
+                                "security-key",
+                                serde_json::json!({ "event": ev, "title": ev.title(), "text": ev.text() }),
+                            );
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            })?;
 
             // Auto-lock watchdog. Activity is reported by the UI (keyboard and
             // mouse input), never by terminal output.
