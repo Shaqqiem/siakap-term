@@ -398,7 +398,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut v = new_vault(&dir);
         v.update(|d| {
-            d.sessions.push(Session { id: "a".into(), name: "web".into(), host: "h".into(), ..Default::default() });
+            // Spaces and '#' never occur in base64, so finding this name in the
+            // file can only mean it was stored in plain text.
+            d.sessions.push(Session {
+                id: "a".into(),
+                name: "web host #1".into(),
+                host: "h".into(),
+                ..Default::default()
+            });
             d.secrets.insert("a".into(), SessionSecret { password: Some("pw-123".into()) });
             d.settings.font_size = 17;
             Ok(())
@@ -409,7 +416,7 @@ mod tests {
 
         let raw = fs::read_to_string(v.path()).unwrap();
         assert!(!raw.contains("pw-123"), "plaintext secret on disk");
-        assert!(!raw.contains("web"), "plaintext session on disk");
+        assert!(!raw.contains("web host #1"), "plaintext session on disk");
         let header: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(header["version"], 1);
         assert_eq!(header["kdf"]["alg"], "argon2id");
@@ -417,7 +424,7 @@ mod tests {
         let mut v2 = Vault::new(dir.path().join("vault.json"));
         v2.unlock("correct horse battery").unwrap();
         let d = v2.data().unwrap();
-        assert_eq!(d.sessions[0].name, "web");
+        assert_eq!(d.sessions[0].name, "web host #1");
         assert_eq!(d.secrets["a"].password.as_deref(), Some("pw-123"));
         assert_eq!(d.settings.font_size, 17);
     }
