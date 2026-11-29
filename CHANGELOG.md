@@ -4,6 +4,21 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.7] - 2026-11-29
+
+**Run macros straight away.**
+
+### New
+- **Settings → Macros → Edit the whole command before running** shows how many macros ask to be edited before they
+  run, with **Run all without editing** (and **Edit all before run** to go back).
+- **Right-click a macro folder → Run these without editing** (or **Edit these before run**), for the folder and its
+  subfolders.
+- **Import → "This is my own file"**: each macro keeps the *edit before run* setting saved in the file. Left
+  unticked (the default), imported macros still show their whole command before their first run, which is safer for
+  files from someone else.
+
+Macros with `{{inputs}}` still ask for those values; that's separate from editing the whole command.
+
 ## [0.9.6] - 2026-11-29
 
 **Delete many sessions or macros at once.**
@@ -531,6 +546,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.7]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.3...v0.9.4

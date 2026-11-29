@@ -171,6 +171,7 @@ pub fn run() {
             commands::macro_save,
             commands::macro_delete,
             commands::macros_delete_many,
+            commands::macros_set_review,
             commands::macro_render,
             commands::macro_duplicate,
             commands::macro_move,

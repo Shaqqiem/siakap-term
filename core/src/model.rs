@@ -814,6 +814,19 @@ impl VaultData {
         before - self.sessions.len()
     }
 
+    /// Turn "edit the whole command before run" on or off for every macro in
+    /// `folder` and its subfolders ("" = all). Returns how many changed.
+    pub fn set_macro_review(&mut self, folder: &str, review: bool) -> usize {
+        let mut n = 0;
+        for m in self.macros.iter_mut().filter(|m| in_folder(&m.folder, folder)) {
+            if m.edit_before_run != review {
+                m.edit_before_run = review;
+                n += 1;
+            }
+        }
+        n
+    }
+
     /// Delete macros by id, and clear sessions' post-connect macro pointing at them.
     pub fn delete_macros(&mut self, ids: &std::collections::HashSet<String>) -> usize {
         let before = self.macros.len();
@@ -970,6 +983,22 @@ mod tests {
         assert_eq!(d.macros[0].id, "m3");
         assert_eq!(d.sessions[0].post_connect_macro, None);
         assert!(in_folder("anything", ""));
+        // Edit-before-run for a folder (and below) only.
+        let mut d = VaultData::default();
+        for (id, f, r) in [("a", "NCP", true), ("b", "NCP/NV", true), ("c", "NCPX", true), ("d", "NCP", false)] {
+            d.macros.push(Macro {
+                id: id.into(),
+                name: id.into(),
+                folder: f.into(),
+                script: id.into(),
+                edit_before_run: r,
+                ..Default::default()
+            });
+        }
+        assert_eq!(d.set_macro_review("NCP", false), 2, "d was already off; NCPX is another folder");
+        assert!(d.macros.iter().find(|m| m.id == "c").unwrap().edit_before_run);
+        assert_eq!(d.set_macro_review("", false), 1);
+        assert_eq!(d.set_macro_review("", true), 4);
     }
 
     use super::*;

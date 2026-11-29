@@ -171,11 +171,20 @@ struct RawMacro {
     folder: Option<String>,
     #[serde(default, rename = "parameterDefaults")]
     parameter_defaults: Option<BTreeMap<String, String>>,
+    #[serde(default, rename = "editBeforeRun")]
+    edit_before_run: Option<bool>,
 }
 
 /// Merge a backup into `d`. Macros that duplicate an existing one (same
-/// signature) are skipped; nothing is overwritten.
+/// signature) are skipped; nothing is overwritten. Imported macros are
+/// reviewed before their first run.
 pub fn import(json_text: &str, d: &mut VaultData) -> Result<ImportReport> {
+    import_with(json_text, d, false)
+}
+
+/// Like [`import`]. With `trust_review` (the user's own file), each macro keeps
+/// the "edit before run" setting saved in the file instead.
+pub fn import_with(json_text: &str, d: &mut VaultData, trust_review: bool) -> Result<ImportReport> {
     if json_text.len() > MAX_BACKUP_BYTES {
         return Err(CoreError::invalid("Choose a backup smaller than 20 MB."));
     }
@@ -264,8 +273,9 @@ pub fn import(json_text: &str, d: &mut VaultData) -> Result<ImportReport> {
             name,
             folder,
             script: m.script,
-            // Imported macros are reviewed before their first run, like the plugin does.
-            edit_before_run: true,
+            // Imported macros are reviewed before their first run, like the plugin
+            // does, unless the user said the file is their own.
+            edit_before_run: if trust_review { m.edit_before_run.unwrap_or(true) } else { true },
             parameter_defaults: m.parameter_defaults.unwrap_or_default(),
         });
         rep.macros += 1;
@@ -510,6 +520,17 @@ mod tests {
         let m = &d.macros[0];
         assert_eq!(m.folder, "ncp/nv");
         assert!(m.edit_before_run, "imported macros are reviewed before their first run");
+        // The user's own file: each macro keeps its setting (missing = reviewed).
+        let mut d2 = VaultData::default();
+        let own = r#"{"format":"tabby-personal-sidebar","version":1,"macros":[
+            {"name":"a","script":"ls","folder":"x","editBeforeRun":false},
+            {"name":"b","script":"pwd","folder":"x","editBeforeRun":true},
+            {"name":"c","script":"id","folder":"x"}]}"#;
+        super::import_with(own, &mut d2, true).unwrap();
+        assert_eq!(d2.macros.iter().map(|m| m.edit_before_run).collect::<Vec<_>>(), vec![false, true, true]);
+        let mut d3 = VaultData::default();
+        super::import_with(own, &mut d3, false).unwrap();
+        assert!(d3.macros.iter().all(|m| m.edit_before_run), "not trusted: all reviewed");
         assert_eq!(m.parameter_defaults["Switch port"], "Gi1/0/1");
         assert!(d.macro_folders.contains(&"ncp/core".to_string()));
 

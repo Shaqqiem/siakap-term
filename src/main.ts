@@ -80,6 +80,17 @@ const settingsPanel = new SettingsPanel((s) => applySettings(s), (kind) => void 
 settingsPanel.onPasswordModeChanged = () => void refreshVaultStatus().catch(() => {});
 settingsPanel.onPreviewScreensaver = () => screensaver.start();
 settingsPanel.onPlayFishing = () => openFishing();
+settingsPanel.macroCounts = () => ({ total: sidebar.macros.length, asking: sidebar.macros.filter((m) => m.editBeforeRun).length });
+settingsPanel.onMacroReview = async (review) => {
+  try {
+    const n = await api.macrosSetReview("", review);
+    toast(review ? `${n} macro${n === 1 ? "" : "s"} will show the whole command before running.` : `${n} macro${n === 1 ? "" : "s"} now run straight away.`, "ok", 2500);
+  } catch (e) {
+    toast(messageOf(e), "error");
+  }
+  await sidebar.reload();
+  void settingsPanel.render(true);
+};
 settingsPanel.onDeleteAll = (kind) => void sidebar.deleteAll(kind).then(() => settingsPanel.render());
 /** The fishing game, in its own tab. */
 function openFishing() {
@@ -375,6 +386,13 @@ const ALL_STEPS: TourStep[] = [
     text: "In MobaXterm, export your sessions (.mxtsessions) and macros (.mxtmacros). Then click the import button here and pick both files at once. Folders, serial ports, WSL, SSH and login macros come across.",
     target: '#panel-macros button[title^="Import"]',
     before: () => showPanel("macros"),
+  },
+  {
+    since: "0.9.7",
+    title: "Run macros straight away",
+    text: "Imported macros show their whole command before they run. To skip that, use Settings > Macros > Run all without editing, or right-click a folder > Run these without editing. When importing your own file, tick This is my own file.",
+    target: "#set-macros",
+    before: () => openSettings("macros"),
   },
   {
     since: "0.9.6",

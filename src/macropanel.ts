@@ -141,6 +141,7 @@ export class MacroPanel {
           { label: "Add macro here", action: () => this.edit(null, c.path) },
           { label: "Add subfolder", action: () => this.folderDialog(c.path, null) },
           { label: "Rename folder", action: () => this.folderDialog(n.path, c.path) },
+          ...this.reviewEntries(c.path),
           empty
             ? { label: "Delete folder", danger: true, action: () => this.deleteFolder(c.path) }
             : {
@@ -424,13 +425,36 @@ export class MacroPanel {
   async importBackup() {
     const picked = await api.pickFiles("import", true).catch((e) => (toast(messageOf(e), "error"), [] as string[]));
     if (!picked.length) return;
+    // Imported macros are reviewed before their first run, unless the file is the user's own.
+    const trust = await modal<boolean | null>(
+      "Import",
+      (close) => {
+        const own = h("input", { type: "checkbox", "data-f": "import-trust" }) as HTMLInputElement;
+        return {
+          body: h(
+            "div",
+            { class: "form" },
+            h("p", {}, picked.length === 1 ? `Import ${picked[0].split(/[\\/]/).pop()}?` : `Import ${picked.length} files?`),
+            h("label", { class: "check" }, own, " This is my own file: keep each macro's \"edit before run\" setting from it"),
+            h(
+              "p",
+              { class: "muted small" },
+              "Left unticked, every imported macro shows its whole command for you to check before its first run, which is safer for files from someone else. Macros already in Siakap are skipped either way.",
+            ),
+          ),
+          actions: [h("button", { onclick: () => close(null) }, "Cancel"), h("button", { class: "primary", "data-f": "import-go", onclick: () => close(own.checked) }, "Import")],
+        };
+      },
+      { dismissValue: null },
+    );
+    if (trust === null) return;
     const order = (p: string) => (/\.mxtmacros$/i.test(p) ? 0 : /\.mxtsessions$/i.test(p) ? 2 : 1);
     const files = [...picked].sort((a, b) => order(a) - order(b));
     const total: ImportReport = { macros: 0, duplicates: 0, sessions: 0, skippedSessions: 0, invalid: 0, startupDisabled: 0, needsReview: [], skippedTypes: {}, source: "siakap", startupSessionIds: [] };
     const failed: string[] = [];
     for (const f of files) {
       try {
-        const r = await api.backupImportFile(f);
+        const r = await api.backupImportFile(f, trust);
         total.macros += r.macros;
         total.duplicates += r.duplicates;
         total.sessions += r.sessions;
@@ -496,6 +520,26 @@ export class MacroPanel {
       }),
       { wide: true },
     );
+  }
+
+  /** Folder menu: run the folder's macros without editing, or edit them first (folder and subfolders). */
+  private reviewEntries(path: string): MenuEntry[] {
+    const inside = this.sb.macros.filter((m) => inFolder(m.folder, path));
+    const asking = inside.filter((m) => m.editBeforeRun).length;
+    const out: MenuEntry[] = [];
+    if (asking) out.push({ label: `Run these without editing (${asking})`, action: () => this.setReview(path, false) });
+    if (inside.length - asking) out.push({ label: `Edit these before run (${inside.length - asking})`, action: () => this.setReview(path, true) });
+    return out;
+  }
+
+  private async setReview(folder: string, review: boolean) {
+    try {
+      const n = await api.macrosSetReview(folder, review);
+      toast(review ? `${n} macro${n === 1 ? "" : "s"} will show the whole command before running.` : `${n} macro${n === 1 ? "" : "s"} now run straight away.`, "ok", 2500);
+    } catch (e) {
+      toast(messageOf(e), "error");
+    }
+    await this.sb.reload();
   }
 
   async exportBackup(scope: "macros" | "all") {

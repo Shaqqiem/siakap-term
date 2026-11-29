@@ -470,6 +470,14 @@ pub fn macro_delete(st: State<'_, AppState>, id: String) -> Res<()> {
     })
 }
 
+/// Turn "edit the whole command before run" on or off for every macro in a
+/// folder and its subfolders ("" = all). Returns how many changed.
+#[tauri::command]
+pub fn macros_set_review(st: State<'_, AppState>, folder: String, review: bool) -> Res<usize> {
+    let folder = normalize_folder(&folder)?;
+    st.vault().update(|d| Ok(d.set_macro_review(&folder, review)))
+}
+
 /// Delete every macro (`folder` = "") or every macro in a folder and its
 /// subfolders, and the folders themselves. `expected` is the count the user
 /// confirmed: if it changed meanwhile, nothing is deleted.
@@ -747,7 +755,7 @@ pub async fn backup_export_file(st: State<'_, AppState>, path: String, scope: St
 
 /// Import a Siakap backup (from Siakap Terminal or the Siakap Tabby plugin).
 #[tauri::command]
-pub async fn backup_import_file(st: State<'_, AppState>, path: String) -> Res<ImportReport> {
+pub async fn backup_import_file(st: State<'_, AppState>, path: String, trust: Option<bool>) -> Res<ImportReport> {
     let path = granted_path(&st, &path)?;
     let meta = std::fs::metadata(&path)?;
     if meta.len() as usize > backup::MAX_BACKUP_BYTES {
@@ -770,7 +778,8 @@ pub async fn backup_import_file(st: State<'_, AppState>, path: String) -> Res<Im
             source: "mobaxterm".into(),
         });
     }
-    st.vault().update(|d| backup::import(&text, d))
+    // `trust`: the user's own file, so each macro keeps its "edit before run" setting.
+    st.vault().update(|d| backup::import_with(&text, d, trust.unwrap_or(false)))
 }
 
 // ---------------------------------------------------------------- settings & known hosts

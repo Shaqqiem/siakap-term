@@ -65,6 +65,10 @@ export class SettingsPanel {
   onPlayFishing?: () => void;
   /** Set by main.ts: delete all sessions or macros (asks first). */
   onDeleteAll?: (kind: "sessions" | "macros") => void;
+  /** Set by main.ts: how many macros there are, and how many ask to be edited before running. */
+  macroCounts?: () => { total: number; asking: number };
+  /** Set by main.ts: turn "edit before run" on or off for all macros. */
+  onMacroReview?: (review: boolean) => Promise<void>;
 
   constructor(
     private onSaved: (s: Settings) => void,
@@ -799,7 +803,8 @@ export class SettingsPanel {
       this.choice("activation", "Run a macro with", "", [["single", "A single click"], ["double", "A double click"]], (v) => v as Settings["activation"]),
       this.choice("macroSort", "Macro order", "", [["manual", "The order you saved them"], ["name", "Folder, then name"]], (v) => v as Settings["macroSort"]),
       this.toggle("searchInCommands", "Search inside macro commands", "Macro names and folders are always searched."),
-      this.toggle("reviewAll", "Let me edit every macro before it runs"),
+      this.toggle("reviewAll", "Let me edit every macro before it runs", "On: every macro asks, whatever its own setting below."),
+      this.reviewRow(),
       this.toggle("newMacroReview", "New macros ask to be reviewed before running"),
       this.number("lineDelayMs", "Pause between lines", "How long a macro waits after each line it types.", 0, 60000, 10, "ms"),
       this.choice("validationMode", "Input values allowed", "What you may type when a macro asks for a value.", [["safe", "Safe: letters, digits, space and _ . / : @ , + -"], ["unrestricted", "Anything except control characters"]], (v) => v as Settings["validationMode"]),
@@ -812,6 +817,20 @@ export class SettingsPanel {
         h("button", { type: "button", class: "danger", "data-f": "delete-all-macros", onclick: () => this.onDeleteAll?.("macros") }, "Delete all macros..."),
       ),
     ];
+  }
+
+  /** "12 of 63 macros show the whole command before running" + run all / edit all. */
+  private reviewRow(): HTMLElement {
+    const c = this.macroCounts?.() ?? { total: 0, asking: 0 };
+    const desc =
+      c.total === 0
+        ? "No macros yet."
+        : c.asking === 0
+          ? `All ${c.total} macros run straight away (they still ask for any {{input}} values).`
+          : `${c.asking} of ${c.total} macros show the whole command for you to edit before running. Imported macros start like this.`;
+    const run = h("button", { type: "button", class: "primary", "data-f": "review-off", disabled: c.asking === 0, onclick: () => void this.onMacroReview?.(false) }, "Run all without editing");
+    const edit = h("button", { type: "button", "data-f": "review-on", disabled: c.asking === c.total, onclick: () => void this.onMacroReview?.(true) }, "Edit all before run");
+    return this.row("Edit the whole command before running", desc, h("div", { class: "inline" }, run, edit));
   }
 
   private sessionsSection(count: number): HTMLElement[] {
