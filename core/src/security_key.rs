@@ -238,6 +238,19 @@ pub struct Outcome {
     pub bus_id: String,
 }
 
+/// What this computer has for moving a key into WSL. Only looks for the
+/// programs; never starts WSL or usbipd.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Availability {
+    pub usbipd: bool,
+    pub wsl: bool,
+}
+
+pub fn availability() -> Availability {
+    Availability { usbipd: usbipd_path().is_some(), wsl: wsl_exe().is_some() }
+}
+
 /// usbipd as an absolute path: the standard install folder first, then PATH.
 fn usbipd_path() -> Option<String> {
     #[cfg(windows)]

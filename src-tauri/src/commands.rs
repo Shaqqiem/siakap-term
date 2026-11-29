@@ -1848,6 +1848,14 @@ pub async fn security_key_state(st: State<'_, AppState>) -> Res<Vec<security_key
     tauri::async_runtime::spawn_blocking(security_key::state).await.map_err(|e| CoreError::usbipd(e.to_string()))?
 }
 
+/// Are usbipd-win and WSL installed? Decides whether the Key button shows.
+#[tauri::command]
+pub async fn security_key_available() -> security_key::Availability {
+    tauri::async_runtime::spawn_blocking(security_key::availability)
+        .await
+        .unwrap_or(security_key::Availability { usbipd: false, wsl: false })
+}
+
 /// Does WSL itself see the keys usbipd says are attached? (Never starts WSL.)
 #[tauri::command]
 pub async fn security_key_wsl_check(st: State<'_, AppState>) -> Res<security_key::WslCheck> {

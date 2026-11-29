@@ -230,6 +230,7 @@ pub fn run() {
             commands::security_key_state,
             commands::security_key_action,
             commands::security_key_wsl_check,
+            commands::security_key_available,
             commands::security_key_reattach,
             #[cfg(debug_assertions)]
             commands::debug_simulate_wake,

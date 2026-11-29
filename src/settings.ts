@@ -69,6 +69,8 @@ export class SettingsPanel {
   macroCounts?: () => { total: number; asking: number };
   /** Set by main.ts: turn "edit before run" on or off for all macros. */
   onMacroReview?: (review: boolean) => Promise<void>;
+  /** Set by main.ts: whether usbipd-win and WSL are installed (Windows). */
+  keyAvailability: { usbipd: boolean; wsl: boolean } | null = null;
 
   constructor(
     private onSaved: (s: Settings) => void,
@@ -819,6 +821,29 @@ export class SettingsPanel {
     ];
   }
 
+  /** Settings > Security: when the Key button shows. */
+  private keyButtonChoice(): HTMLElement {
+    const a = this.keyAvailability;
+    const missing = a ? [!a.usbipd ? "usbipd-win" : "", !a.wsl ? "WSL" : ""].filter(Boolean) : [];
+    const found = !a
+      ? "Checking what's installed..."
+      : !missing.length
+        ? "usbipd-win and WSL are installed, so Automatic shows it."
+        : `${missing.join(" and ")} ${missing.length > 1 ? "aren't" : "isn't"} installed, so Automatic hides it.`;
+    return this.choice(
+      "keyButton",
+      "Show the Key button",
+      `The Key button moves a security key between Windows and WSL. Automatic shows it only when usbipd-win and WSL are installed; if you use the key in a virtual machine instead, it stays hidden. ${found}`,
+      [
+        ["auto", "Automatic"],
+        ["always", "Always"],
+        ["never", "Never"],
+      ],
+      (v) => v as Settings["keyButton"],
+      true,
+    );
+  }
+
   /** "12 of 63 macros show the whole command before running" + run all / edit all. */
   private reviewRow(): HTMLElement {
     const c = this.macroCounts?.() ?? { total: 0, asking: 0 };
@@ -931,11 +956,12 @@ export class SettingsPanel {
       this.toggle(
         "keyNotices",
         "Tell me about my security key",
-        isWindows
+        isWindows && this.keyAvailability?.wsl
           ? "When a security key is plugged in or removed, moved to WSL or back to Windows (by Siakap or any other tool), when signing in waits for you to touch it, and when WSL can't see an attached key after the computer wakes."
           : "When a security key is plugged in or removed, and when signing in waits for you to touch it.",
       ),
-      ...(isWindows
+      ...(isWindows ? [this.keyButtonChoice()] : []),
+      ...(isWindows && this.keyAvailability?.wsl
         ? [
             this.toggle(
             "touchWsl",

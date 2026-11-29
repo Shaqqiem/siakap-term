@@ -20,3 +20,14 @@ export function keyLabel(ctrlShift: string): string {
   if (!isMac) return ctrlShift;
   return ctrlShift.replace(/Ctrl\+Shift\+([A-Z])\b/g, "⌘$1");
 }
+
+/**
+ * Show the Key button (move a security key between Windows and WSL)? Only on
+ * Windows. "auto": only when usbipd-win and WSL are both installed, since
+ * without them the button can't do anything (e.g. a key used in a VM instead).
+ */
+export function keyButtonVisible(windows: boolean, mode: string | undefined, avail: { usbipd: boolean; wsl: boolean } | null): boolean {
+  if (!windows || mode === "never") return false;
+  if (mode === "always") return true;
+  return !!avail && avail.usbipd && avail.wsl;
+}

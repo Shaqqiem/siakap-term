@@ -482,6 +482,9 @@ pub struct Settings {
     pub system_notifications: bool,
     /// Windows: watch a key attached to WSL for touch requests (inside WSL, as root).
     pub touch_wsl: bool,
+    /// The Key button (move a key to WSL): "auto" (only with usbipd-win and
+    /// WSL installed), "always" or "never".
+    pub key_button: String,
     pub start_maximized: bool,
     // ---- connections
     /// SSH keep-alive interval in seconds (0 = off).
@@ -605,6 +608,7 @@ impl Default for Settings {
             key_notices: true,
             system_notifications: true,
             touch_wsl: true,
+            key_button: "auto".into(),
             start_maximized: false,
             ssh_keepalive_secs: 30,
             ssh_connect_timeout_secs: 20,

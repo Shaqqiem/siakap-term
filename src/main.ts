@@ -1,10 +1,10 @@
 import "./styles.css";
 import { buildFishing } from "./fishing";
-import { appShortcut, isMac, isWindows } from "./platform";
+import { appShortcut, isMac, isWindows, keyButtonVisible } from "./platform";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, messageOf, type KeyDevice, type Settings, type WslCheck } from "./api";
+import { api, messageOf, type KeyAvailability, type KeyDevice, type Settings, type WslCheck } from "./api";
 import { hydrateIcons, iconPackFor, iconVariant } from "./icons";
 import { installDiag } from "./diag";
 import { installEggs } from "./eggs";
@@ -27,7 +27,19 @@ import { APP_VERSION, FIRST_SEEN, compareVersions, markSeen, pendingTour, readSe
 
 // Lets CSS adapt to the platform (e.g. macOS keeps its own window buttons).
 document.documentElement.dataset.os = isMac ? "mac" : isWindows ? "windows" : "linux";
-if (!isWindows) $("btn-security-key").classList.add("hidden");
+// The Key button (move a key to WSL) only shows where it can work: Windows
+// with usbipd-win and WSL installed (Settings > Security can force it).
+// Hidden until checked.
+$("btn-security-key").classList.add("hidden");
+let keyAvail: KeyAvailability | null = null;
+function updateKeyButton() {
+  $("btn-security-key").classList.toggle("hidden", !keyButtonVisible(isWindows, tabs.settings?.keyButton, keyAvail));
+}
+async function refreshKeyAvailability() {
+  if (isWindows) keyAvail = await api.securityKeyAvailable().catch(() => null);
+  settingsPanel.keyAvailability = keyAvail;
+  updateKeyButton();
+}
 
 // Note unexpected errors for "Report a problem" (kept in memory only).
 let lastCrashNotice = 0;
@@ -112,6 +124,8 @@ function previousMinor(): string {
 
 let shownHidden: boolean | undefined;
 function applySettings(s: Settings) {
+  // Cheap (only looks for the programs); also catches usbipd-win or WSL installed later.
+  window.setTimeout(() => void refreshKeyAvailability());
   tabs.applySettings(s);
   const root = document.documentElement.style;
   root.setProperty("--term-bg", s.background);
@@ -644,9 +658,12 @@ const ALL_STEPS: TourStep[] = [
 /** Steps added up to this version are the basics; later ones only appear as "What's new". */
 const FULL_TOUR_UNTIL = "0.3.0";
 // The security key button (usbipd / WSL) and the custom window buttons are Windows-only.
-const TOUR = ALL_STEPS.filter((s) => isWindows || (s.target !== "#btn-security-key" && !/title bar|window buttons/i.test(s.title)));
+const ALL_TOUR = ALL_STEPS.filter((s) => isWindows || (s.target !== "#btn-security-key" && !/title bar|window buttons/i.test(s.title)));
 
 async function startTour(kind: "full" | "whatsNew", sinceVersion?: string) {
+  // Steps about the Key button only where it shows.
+  const keyShown = !$("btn-security-key").classList.contains("hidden");
+  const TOUR = ALL_TOUR.filter((s) => keyShown || s.target !== "#btn-security-key");
   // The full tour covers the essentials; later additions are "What's new" steps.
   if (kind === "full") return runTour(TOUR.filter((s) => s.frame || compareVersions(s.since, FULL_TOUR_UNTIL) <= 0), "Tour");
   const seen = sinceVersion ?? readSeen() ?? FIRST_SEEN;

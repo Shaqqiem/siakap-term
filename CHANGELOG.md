@@ -4,6 +4,17 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.8] - 2026-11-29
+
+**The Key button only where it can work.**
+
+### Changed
+- The **Key** button (move a security key between Windows and WSL) now only shows on Windows PCs that have
+  **usbipd-win** and **WSL** installed. If you use your key in a virtual machine instead, it no longer shows a button
+  that can't do anything. **Settings → Security → Show the Key button** can set it to Always or Never, and says what
+  was found.
+- The WSL touch-alert switch, and WSL in the notice descriptions, only show when WSL is installed.
+
 ## [0.9.7] - 2026-11-29
 
 **Run macros straight away.**
@@ -546,6 +557,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.8]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.4...v0.9.5

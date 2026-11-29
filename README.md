@@ -74,7 +74,8 @@ It runs on Linux too (build it from source).
 - **A key that looks attached but doesn't work.** After sleep or a WSL restart, usbipd can say a key is attached while
   WSL can't see it. The Key window checks WSL itself, says so, and **Re-attach** fixes it. After the computer wakes,
   Siakap checks and tells you. It never starts WSL to check, and never changes anything without a click.
-- **Security keys in WSL (Windows).** The Key button lists your connected security keys, and lets you attach one to WSL or
+- **Security keys in WSL (Windows).** Shown when usbipd-win and WSL are installed (or always/never, in Settings →
+  Security). The Key button lists your connected security keys, and lets you attach one to WSL or
   detach it back to Windows with `usbipd`. Siakap checks afterwards that the key really moved.
 - **Themes that reskin everything.** A theme colours the terminals, the whole app (light themes give a light app) and
   the app icon.

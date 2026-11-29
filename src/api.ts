@@ -173,6 +173,7 @@ export interface Settings {
   keyNotices: boolean;
   systemNotifications: boolean;
   touchWsl: boolean;
+  keyButton: "auto" | "always" | "never";
   startMaximized: boolean;
   sshKeepaliveSecs: number;
   sshConnectTimeoutSecs: number;
@@ -226,6 +227,12 @@ export interface SftpEntry {
   mtime: number | null;
   permissions: number | null;
 }
+/** Is usbipd-win / WSL installed on this computer? */
+export interface KeyAvailability {
+  usbipd: boolean;
+  wsl: boolean;
+}
+
 /** usbipd's view compared with what WSL itself sees. */
 export interface WslCheck {
   attached: number;
@@ -378,6 +385,7 @@ export const api = {
   diagInfo: () => invoke<Record<string, unknown>>("diag_info"),
   fontsList: () => invoke<{ name: string; monospace: boolean }[]>("fonts_list"),
   securityKeyState: () => invoke<KeyDevice[]>("security_key_state"),
+  securityKeyAvailable: () => invoke<KeyAvailability>("security_key_available"),
   securityKeyWslCheck: () => invoke<WslCheck>("security_key_wsl_check"),
   securityKeyReattach: (d: KeyDevice) =>
     invoke<KeyOutcome>("security_key_reattach", { device: { busId: d.busId, instanceId: d.instanceId, persistedGuid: d.persistedGuid } }),
