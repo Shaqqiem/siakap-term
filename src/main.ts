@@ -80,6 +80,7 @@ const settingsPanel = new SettingsPanel((s) => applySettings(s), (kind) => void 
 settingsPanel.onPasswordModeChanged = () => void refreshVaultStatus().catch(() => {});
 settingsPanel.onPreviewScreensaver = () => screensaver.start();
 settingsPanel.onPlayFishing = () => openFishing();
+settingsPanel.onDeleteAll = (kind) => void sidebar.deleteAll(kind).then(() => settingsPanel.render());
 /** The fishing game, in its own tab. */
 function openFishing() {
   tabs.openPage("fishing", "Fishing (Beta)", "play", () => buildFishing(() => siakapAccent));
@@ -374,6 +375,13 @@ const ALL_STEPS: TourStep[] = [
     text: "In MobaXterm, export your sessions (.mxtsessions) and macros (.mxtmacros). Then click the import button here and pick both files at once. Folders, serial ports, WSL, SSH and login macros come across.",
     target: '#panel-macros button[title^="Import"]',
     before: () => showPanel("macros"),
+  },
+  {
+    since: "0.9.6",
+    title: "Delete many at once",
+    text: "Settings > Sessions and Settings > Macros can delete everything (after an optional backup and typing the number), and right-clicking a folder deletes it with what's inside.",
+    target: "#set-sessions",
+    before: () => openSettings("sessions"),
   },
   {
     since: "0.9.5",

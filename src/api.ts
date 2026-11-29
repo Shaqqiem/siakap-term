@@ -350,6 +350,8 @@ export const api = {
   sftpCancel: (transferId: number) => invoke<void>("sftp_cancel", { transferId }),
 
   pickFiles: (purpose: "upload" | "key" | "import" | "theme", multiple: boolean) => invoke<string[]>("pick_files", { purpose, multiple }),
+  sessionsDeleteMany: (folder: string, expected: number) => invoke<number>("sessions_delete_many", { folder, expected }),
+  macrosDeleteMany: (folder: string, expected: number) => invoke<number>("macros_delete_many", { folder, expected }),
   pickFolder: (purpose: "upload-folder" | "download-folder") => invoke<string | null>("pick_folder", { purpose }),
   pickSave: (purpose: "download" | "export" | "log" | "text" | "theme" | "report", defaultName: string) => invoke<string | null>("pick_save", { purpose, defaultName }),
   clipboardRead: () => invoke<string>("clipboard_read"),

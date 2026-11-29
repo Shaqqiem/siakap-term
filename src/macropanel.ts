@@ -3,6 +3,7 @@
 // rename / delete), duplicate, search across all folders (optionally inside
 // commands), saved-order or name sorting, single/double click to run, and
 // backups in the Siakap format.
+import { bulkDelete, exportBackup, inFolder } from "./bulk";
 import { api, messageOf, type ImportReport, type Macro } from "./api";
 import { icon } from "./icons";
 import { check, explain, inputNames, MacroError, validateInputName } from "./macros";
@@ -140,7 +141,13 @@ export class MacroPanel {
           { label: "Add macro here", action: () => this.edit(null, c.path) },
           { label: "Add subfolder", action: () => this.folderDialog(c.path, null) },
           { label: "Rename folder", action: () => this.folderDialog(n.path, c.path) },
-          { label: empty ? "Delete folder" : "Delete folder (empty it first)", danger: true, disabled: !empty, action: () => this.deleteFolder(c.path) },
+          empty
+            ? { label: "Delete folder", danger: true, action: () => this.deleteFolder(c.path) }
+            : {
+                label: "Delete folder and its macros...",
+                danger: true,
+                action: () => bulkDelete("macros", this.sb.macros.filter((m) => inFolder(m.folder, c.path)).length, c.path, () => this.sb.reload()),
+              },
         ];
         const head = h(
           "div",
@@ -492,13 +499,6 @@ export class MacroPanel {
   }
 
   async exportBackup(scope: "macros" | "all") {
-    const p = await api.pickSave("export", scope === "all" ? "siakap-backup.json" : "siakap-macros.json").catch((e) => (toast(messageOf(e), "error"), null));
-    if (!p) return;
-    try {
-      await api.backupExportFile(p, scope);
-      toast(scope === "all" ? "Sessions, macros, folders and startup commands exported (no passwords)." : "Macros and folders exported.", "ok");
-    } catch (e) {
-      toast(messageOf(e), "error");
-    }
+    await exportBackup(scope);
   }
 }

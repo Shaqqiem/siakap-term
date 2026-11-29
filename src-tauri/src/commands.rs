@@ -369,9 +369,34 @@ pub fn sessions_enable_startup(st: State<'_, AppState>, ids: Vec<String>) -> Res
 #[tauri::command]
 pub fn session_delete(st: State<'_, AppState>, id: String) -> Res<()> {
     st.vault().update(|d| {
-        d.sessions.retain(|s| s.id != id);
-        d.secrets.remove(&id);
+        // Also clears other sessions' jump host and the startup settings that pointed at it.
+        d.delete_sessions(&std::collections::HashSet::from([id]));
         Ok(())
+    })
+}
+
+/// Delete every session (`folder` = "") or every session in a folder and its
+/// subfolders, with their saved passwords and the folders themselves.
+/// `expected` is the count the user confirmed: if it changed meanwhile,
+/// nothing is deleted.
+#[tauri::command]
+pub fn sessions_delete_many(st: State<'_, AppState>, folder: String, expected: usize) -> Res<usize> {
+    let folder = normalize_folder(&folder)?;
+    st.vault().update(|d| {
+        let ids: std::collections::HashSet<String> = d
+            .sessions
+            .iter()
+            .filter(|s| siakap_core::model::in_folder(&s.folder, &folder))
+            .map(|s| s.id.clone())
+            .collect();
+        if ids.len() != expected {
+            return Err(CoreError::invalid(
+                "The number of sessions changed meanwhile, so nothing was deleted. Try again.",
+            ));
+        }
+        let n = d.delete_sessions(&ids);
+        d.folders.retain(|f| !siakap_core::model::in_folder(f, &folder));
+        Ok(n)
     })
 }
 
@@ -416,8 +441,7 @@ pub fn macro_save(st: State<'_, AppState>, mut m: Macro) -> Res<String> {
     let names = macros::input_names(&m.script);
     m.parameter_defaults.retain(|k, v| names.contains(k) && v.len() <= 1024 && !v.chars().any(char::is_control));
     st.vault().update(|d| {
-        let sig = macros::signature(&m.folder, &m.script);
-        if let Some(dup) = d.macros.iter().find(|x| x.id != m.id && macros::signature(&x.folder, &x.script) == sig) {
+        if let Some(dup) = macros::duplicate_of(&d.macros, &m) {
             return Err(CoreError::invalid(format!(
                 "The macro \"{}\" in this folder already does the same thing.",
                 dup.name
@@ -441,13 +465,32 @@ pub fn macro_save(st: State<'_, AppState>, mut m: Macro) -> Res<String> {
 #[tauri::command]
 pub fn macro_delete(st: State<'_, AppState>, id: String) -> Res<()> {
     st.vault().update(|d| {
-        d.macros.retain(|m| m.id != id);
-        for s in d.sessions.iter_mut() {
-            if s.post_connect_macro.as_deref() == Some(id.as_str()) {
-                s.post_connect_macro = None;
-            }
-        }
+        d.delete_macros(&std::collections::HashSet::from([id]));
         Ok(())
+    })
+}
+
+/// Delete every macro (`folder` = "") or every macro in a folder and its
+/// subfolders, and the folders themselves. `expected` is the count the user
+/// confirmed: if it changed meanwhile, nothing is deleted.
+#[tauri::command]
+pub fn macros_delete_many(st: State<'_, AppState>, folder: String, expected: usize) -> Res<usize> {
+    let folder = normalize_folder(&folder)?;
+    st.vault().update(|d| {
+        let ids: std::collections::HashSet<String> = d
+            .macros
+            .iter()
+            .filter(|m| siakap_core::model::in_folder(&m.folder, &folder))
+            .map(|m| m.id.clone())
+            .collect();
+        if ids.len() != expected {
+            return Err(CoreError::invalid(
+                "The number of macros changed meanwhile, so nothing was deleted. Try again.",
+            ));
+        }
+        let n = d.delete_macros(&ids);
+        d.macro_folders.retain(|f| !siakap_core::model::in_folder(f, &folder));
+        Ok(n)
     })
 }
 

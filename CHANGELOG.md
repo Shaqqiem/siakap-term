@@ -4,6 +4,23 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.6] - 2026-11-29
+
+**Delete many sessions or macros at once.**
+
+### New
+- **Settings → Macros → Delete all macros** and a new **Settings → Sessions** section with **Delete all sessions**.
+  Both offer to export a backup first, and Delete only works once you type how many will go.
+- **Delete folder and its macros / sessions**: right-click a folder that isn't empty. Deletes the folder, its
+  subfolders and everything inside, after the same confirmation. Empty folders delete as before.
+- Deleting sessions also removes their saved passwords and clears anything that pointed at them (another session's
+  jump host, the session to open at startup). Open tabs keep running and trusted servers are kept.
+
+### Fixed
+- A macro made with **Duplicate macro** couldn't be renamed (it said the macro "already does the same thing"). Only a
+  save that creates a new duplicate is refused now.
+- Deleting a single session left other sessions pointing at it as their jump host.
+
 ## [0.9.5] - 2026-11-29
 
 **Fishing (Beta).**
@@ -514,6 +531,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.6]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.2...v0.9.3

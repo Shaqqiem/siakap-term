@@ -787,6 +787,49 @@ impl VaultData {
             })
             .collect()
     }
+
+    /// Delete sessions by id, with everything that points at them: their saved
+    /// passwords, other sessions' jump host, and the startup settings. Returns
+    /// how many were deleted.
+    pub fn delete_sessions(&mut self, ids: &std::collections::HashSet<String>) -> usize {
+        let before = self.sessions.len();
+        self.sessions.retain(|s| !ids.contains(&s.id));
+        for id in ids {
+            self.secrets.remove(id);
+        }
+        for s in self.sessions.iter_mut() {
+            if s.jump_session.as_ref().is_some_and(|j| ids.contains(j)) {
+                s.jump_session = None;
+            }
+        }
+        if ids.contains(&self.settings.startup_session) {
+            self.settings.startup_session.clear();
+            if self.settings.startup_action == StartupAction::Session {
+                self.settings.startup_action = StartupAction::Shell;
+            }
+        }
+        if self.settings.default_shell.strip_prefix("session:").is_some_and(|id| ids.contains(id)) {
+            self.settings.default_shell.clear();
+        }
+        before - self.sessions.len()
+    }
+
+    /// Delete macros by id, and clear sessions' post-connect macro pointing at them.
+    pub fn delete_macros(&mut self, ids: &std::collections::HashSet<String>) -> usize {
+        let before = self.macros.len();
+        self.macros.retain(|m| !ids.contains(&m.id));
+        for s in self.sessions.iter_mut() {
+            if s.post_connect_macro.as_ref().is_some_and(|m| ids.contains(m)) {
+                s.post_connect_macro = None;
+            }
+        }
+        before - self.macros.len()
+    }
+}
+
+/// Is `folder` the folder `path` or inside it? ("" = everything.)
+pub fn in_folder(folder: &str, path: &str) -> bool {
+    path.is_empty() || folder == path || folder.starts_with(&format!("{path}/"))
 }
 
 /// Normalise a folder path: accepts `/` or `\` separators, trims segments,
@@ -872,6 +915,63 @@ pub fn now_secs() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn deleting_sessions_cleans_up_what_points_at_them() {
+        use std::collections::HashSet;
+        let mut d = VaultData::default();
+        for (id, folder) in [("a", "Prod/Web"), ("b", "Prod"), ("c", "Lab")] {
+            d.sessions.push(Session { id: id.into(), name: id.into(), folder: folder.into(), ..Default::default() });
+            d.secrets.insert(id.into(), SessionSecret { password: Some("pw".into()) });
+        }
+        d.sessions[2].jump_session = Some("b".into());
+        d.settings.startup_action = StartupAction::Session;
+        d.settings.startup_session = "a".into();
+        d.settings.default_shell = "session:b".into();
+        let prod: HashSet<String> =
+            d.sessions.iter().filter(|s| in_folder(&s.folder, "Prod")).map(|s| s.id.clone()).collect();
+        assert_eq!(d.delete_sessions(&prod), 2);
+        assert_eq!(d.sessions.len(), 1);
+        assert!(!d.secrets.contains_key("a") && !d.secrets.contains_key("b") && d.secrets.contains_key("c"));
+        assert_eq!(d.sessions[0].jump_session, None, "jump host pointed at a deleted session");
+        assert_eq!(d.settings.startup_action, StartupAction::Shell);
+        assert!(d.settings.startup_session.is_empty() && d.settings.default_shell.is_empty());
+    }
+
+    #[test]
+    fn deleting_macros_clears_post_connect_and_folder_matching_is_exact() {
+        use std::collections::HashSet;
+        let mut d = VaultData::default();
+        d.macros.push(Macro {
+            id: "m1".into(),
+            name: "x".into(),
+            folder: "NCP".into(),
+            script: "ls".into(),
+            ..Default::default()
+        });
+        d.macros.push(Macro {
+            id: "m2".into(),
+            name: "y".into(),
+            folder: "NCP/NV".into(),
+            script: "pwd".into(),
+            ..Default::default()
+        });
+        d.macros.push(Macro {
+            id: "m3".into(),
+            name: "z".into(),
+            folder: "NCPX".into(),
+            script: "id".into(),
+            ..Default::default()
+        });
+        d.sessions.push(Session { id: "s".into(), post_connect_macro: Some("m2".into()), ..Default::default() });
+        let ids: HashSet<String> =
+            d.macros.iter().filter(|m| in_folder(&m.folder, "NCP")).map(|m| m.id.clone()).collect();
+        assert_eq!(ids.len(), 2, "NCPX is a different folder");
+        assert_eq!(d.delete_macros(&ids), 2);
+        assert_eq!(d.macros[0].id, "m3");
+        assert_eq!(d.sessions[0].post_connect_macro, None);
+        assert!(in_folder("anything", ""));
+    }
+
     use super::*;
 
     #[test]

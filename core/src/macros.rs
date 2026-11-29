@@ -267,8 +267,50 @@ pub fn signature(folder: &str, script: &str) -> String {
     format!("{}|{}", folder.to_lowercase(), collapsed.to_lowercase())
 }
 
+/// The macro that saving `m` would duplicate, if any. Only a save that
+/// *creates* a duplicate counts: a new macro, or an edit that changes its
+/// commands or folder. Renaming a copy, or changing its options, is fine even
+/// while an identical macro exists (e.g. right after "Duplicate macro").
+pub fn duplicate_of<'a>(all: &'a [crate::model::Macro], m: &crate::model::Macro) -> Option<&'a crate::model::Macro> {
+    let sig = signature(&m.folder, &m.script);
+    let unchanged = !m.id.is_empty() && all.iter().any(|x| x.id == m.id && signature(&x.folder, &x.script) == sig);
+    if unchanged {
+        return None;
+    }
+    all.iter().find(|x| x.id != m.id && signature(&x.folder, &x.script) == sig)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_save_that_creates_a_duplicate_is_refused() {
+        use crate::model::Macro;
+        let mk = |id: &str, name: &str, folder: &str, script: &str| Macro {
+            id: id.into(),
+            name: name.into(),
+            folder: folder.into(),
+            script: script.into(),
+            ..Default::default()
+        };
+        let original = mk("1", "Show port", "NCP", "show int {{port}}");
+        let copy = mk("2", "Show port copy", "NCP", "show int {{port}}");
+        let all = vec![original.clone(), copy.clone()];
+        // Renaming the copy: allowed.
+        assert!(super::duplicate_of(&all, &mk("2", "Show port 2", "NCP", "show int {{port}}")).is_none());
+        // A brand-new identical macro: refused.
+        assert_eq!(
+            super::duplicate_of(&all, &mk("", "New", "NCP", "SHOW  INT {{x}}")).map(|m| m.id.as_str()),
+            Some("1")
+        );
+        // Editing a different macro into the same commands: refused.
+        let all2 = vec![original.clone(), mk("3", "Other", "NCP", "show ver")];
+        assert!(super::duplicate_of(&all2, &mk("3", "Other", "NCP", "show int {{p}}")).is_some());
+        // Moving the copy to another folder, then back: back is a new duplicate.
+        assert!(super::duplicate_of(&all, &mk("2", "Show port copy", "Lab", "show int {{port}}")).is_none());
+        let moved = vec![original.clone(), mk("2", "Show port copy", "Lab", "show int {{port}}")];
+        assert!(super::duplicate_of(&moved, &mk("2", "Show port copy", "NCP", "show int {{port}}")).is_some());
+    }
+
     use super::*;
 
     fn line(s: &str) -> Step {

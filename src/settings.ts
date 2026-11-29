@@ -63,6 +63,8 @@ export class SettingsPanel {
   onPreviewScreensaver?: () => void;
   /** Set by main.ts: open the fishing game. */
   onPlayFishing?: () => void;
+  /** Set by main.ts: delete all sessions or macros (asks first). */
+  onDeleteAll?: (kind: "sessions" | "macros") => void;
 
   constructor(
     private onSaved: (s: Settings) => void,
@@ -217,6 +219,7 @@ export class SettingsPanel {
       { id: "connections", title: "Connections", icon: "remote", build: () => this.connections() },
       { id: "mouse", title: "Mouse and clipboard", icon: "paste", build: () => this.mouse() },
       { id: "sound", title: "Sound and effects", icon: "sound", build: () => this.sound() },
+      { id: "sessions", title: "Sessions", icon: "sessions", build: () => this.sessionsSection(sessions.length) },
       { id: "macros", title: "Macros", icon: "macros", build: () => this.macros() },
       { id: "logs", title: "Files and session logs", icon: "file", build: () => this.logs() },
       { id: "security", title: "Security", icon: "lock", build: () => this.security(vs) },
@@ -802,6 +805,23 @@ export class SettingsPanel {
       this.choice("validationMode", "Input values allowed", "What you may type when a macro asks for a value.", [["safe", "Safe: letters, digits, space and _ . / : @ , + -"], ["unrestricted", "Anything except control characters"]], (v) => v as Settings["validationMode"]),
       this.toggle("startupMacrosEnabled", "Run sessions' startup commands"),
       this.number("startupTimeoutMs", "Wait for a prompt for up to", "If no prompt appears in time, the startup commands are skipped.", 1000, 60000, 1000, "ms"),
+      this.sub("Delete"),
+      this.row(
+        "Delete all macros",
+        "Every macro and macro folder. You can export a backup first, and you type the number of macros to confirm.",
+        h("button", { type: "button", class: "danger", "data-f": "delete-all-macros", onclick: () => this.onDeleteAll?.("macros") }, "Delete all macros..."),
+      ),
+    ];
+  }
+
+  private sessionsSection(count: number): HTMLElement[] {
+    return [
+      this.row("Saved sessions", "", h("span", { class: "muted" }, `${count} saved`)),
+      this.row(
+        "Delete all sessions",
+        "Every saved session, its saved password and the session folders. Open tabs keep running and trusted servers are kept. You can export a backup first, and you type the number of sessions to confirm.",
+        h("button", { type: "button", class: "danger", "data-f": "delete-all-sessions", onclick: () => this.onDeleteAll?.("sessions") }, "Delete all sessions..."),
+      ),
     ];
   }
 

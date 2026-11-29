@@ -1,4 +1,5 @@
 // Sessions and Macros panels.
+import { bulkDelete, inFolder } from "./bulk";
 import { icon } from "./icons";
 import { api, messageOf, type Macro, type RedactedSession, type SerialConfig, type Session, type ShellInfo } from "./api";
 import { forwardEditor } from "./forwardeditor";
@@ -134,7 +135,13 @@ export class Sidebar {
         { label: "New serial session here", action: () => this.newSessionIn("serial", c.path) },
         { label: "New subfolder", action: () => this.folderDialog(c.path, null) },
         { label: "Rename folder", action: () => this.folderDialog("", c.path) },
-        { label: empty ? "Delete folder" : "Delete folder (empty it first)", danger: true, disabled: !empty, action: () => this.deleteFolder("sessions", c.path) },
+        empty
+          ? { label: "Delete folder", danger: true, action: () => this.deleteFolder("sessions", c.path) }
+          : {
+              label: "Delete folder and its sessions...",
+              danger: true,
+              action: () => bulkDelete("sessions", this.sessions.filter((x) => inFolder(x.folder, c.path)).length, c.path, () => this.reload()),
+            },
       ];
       const head = h(
         "div",
@@ -306,6 +313,11 @@ export class Sidebar {
     } catch (e) {
       toast(messageOf(e), "error");
     }
+  }
+
+  /** Settings > Sessions / Macros: delete everything (after confirming). */
+  deleteAll(kind: "sessions" | "macros") {
+    return bulkDelete(kind, kind === "sessions" ? this.sessions.length : this.macros.length, "", () => this.reload());
   }
 
   private async deleteFolder(kind: "sessions" | "macros", path: string) {
