@@ -4,6 +4,13 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.9] - 2026-11-29
+
+### Security
+- Updated `curve25519-dalek` (used for SSH key exchange and ed25519 signatures) from 5.0.0 to 5.1.0, which fixes an
+  arithmetic bug in its AVX-512 code path (RUSTSEC-2026-0620). Newer Intel and AMD processors can use that path.
+  Nothing else changes.
+
 ## [0.9.8] - 2026-11-29
 
 **The Key button only where it can work.**
@@ -557,6 +564,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.9]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.5...v0.9.6
