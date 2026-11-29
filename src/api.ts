@@ -172,6 +172,7 @@ export interface Settings {
   notifyBackground: boolean;
   keyNotices: boolean;
   systemNotifications: boolean;
+  touchWsl: boolean;
   startMaximized: boolean;
   sshKeepaliveSecs: number;
   sshConnectTimeoutSecs: number;

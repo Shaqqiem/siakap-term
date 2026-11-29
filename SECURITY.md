@@ -228,6 +228,14 @@ the preview before you share it.
   stored, and nothing goes over the network. *Touch your security key* names the server you're signing in to, so it
   can appear on a screen others can see (and in the notification history). Nothing is shown while Siakap is locked,
   and both can be turned off in Settings → Security.
+- **Touch alerts for a key in WSL.** To notice when a key attached to WSL wants a touch, Siakap runs, inside the
+  running WSL distro and as root (`wsl -u root`, which needs no password): `modprobe usbmon`, mounts debugfs if
+  needed, and reads `/sys/kernel/debug/usb/usbmon/0u`, all with fixed arguments and no shell. That monitor shows
+  Siakap the first bytes of all USB traffic inside WSL; Siakap only looks at the key's own FIDO and smart-card
+  endpoints, keeps a few bytes in memory, and stores or logs nothing. It runs only while the setting is on, Siakap is
+  unlocked, a key is attached to WSL and WSL is running, and stops when the key is detached. Anyone who could
+  already run commands as you could run `wsl -u root` too, so this gives no new access, but turn the setting off if
+  you'd rather Siakap never runs anything as root in WSL.
 - **The WSL check.** To see whether WSL can use an attached key, Siakap asks `wsl.exe` which distros are running and,
   only if one is, runs `find` and `grep` in it with fixed arguments (no shell) to list USB devices with that vendor
   id. It never starts WSL, reads nothing else, and Re-attach (detach + attach with usbipd) only runs when you click it.

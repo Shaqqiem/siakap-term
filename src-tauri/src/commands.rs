@@ -1827,6 +1827,98 @@ pub async fn security_key_reattach(
     r
 }
 
+/// Watch a key attached to WSL for touch requests and say "Touch your security
+/// key" (in the app, and as a system notification while Siakap is in the
+/// background). Runs only while the setting is on, Siakap is unlocked, a key is
+/// attached to WSL and WSL is running. Never starts WSL.
+pub fn touch_watch_loop(app: tauri::AppHandle) {
+    use siakap_core::touchwatch::{discover, Detector, Monitor};
+    use std::time::{Duration, Instant};
+    use tauri::{Emitter, Manager};
+    const CHECK: Duration = Duration::from_secs(10);
+    const DISCOVER: Duration = Duration::from_secs(4);
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
+    let mut mon: Option<Monitor> = None;
+    let mut det = Detector::new();
+    let (mut last_check, mut last_discover) = (long_ago, long_ago);
+    let mut retry_after: Option<Instant> = None;
+    let mut told = false;
+    loop {
+        let st = app.state::<AppState>();
+        let settings = {
+            let v = st.vault();
+            v.data().ok().map(|d| (d.settings.key_notices && d.settings.touch_wsl, d.settings.system_notifications))
+        };
+        let Some((true, system)) = settings else {
+            mon = None;
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
+        };
+        let Some(wsl) = security_key::wsl_exe() else {
+            std::thread::sleep(Duration::from_secs(30));
+            continue;
+        };
+        // Start (or stop) depending on whether a key is attached to a running WSL.
+        if last_check.elapsed() >= CHECK && retry_after.is_none_or(|t| Instant::now() >= t) {
+            last_check = Instant::now();
+            let attached =
+                security_key::state().map(|d| d.iter().any(|d| d.attached && d.bus_id.is_some())).unwrap_or(false);
+            if !attached {
+                mon = None;
+            } else if mon.is_none() {
+                if let Ok(view) = security_key::wsl_view() {
+                    if let (true, Some(distro)) = (view.running, view.distro) {
+                        match Monitor::start(&wsl, &distro) {
+                            Ok(m) => {
+                                mon = Some(m);
+                                det = Detector::new();
+                                last_discover = long_ago;
+                            }
+                            Err(e) => {
+                                retry_after = Some(Instant::now() + Duration::from_secs(300));
+                                if !told {
+                                    told = true;
+                                    let _ = app.emit("security-key-touch-unavailable", e.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let Some(m) = mon.as_mut() else {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        if !m.alive() {
+            mon = None;
+            continue;
+        }
+        if last_discover.elapsed() >= DISCOVER {
+            last_discover = Instant::now();
+            // Never start WSL: only ask a distro that is still running right now.
+            let running =
+                security_key::wsl_view().is_ok_and(|v| v.running && v.distro.as_deref() == Some(m.distro.as_str()));
+            if !running {
+                mon = None;
+                continue;
+            }
+            if let Ok(eps) = discover(&wsl, &m.distro) {
+                det.update_devices(eps);
+            }
+        }
+        for line in m.drain(Duration::from_millis(500)) {
+            if let Some(kind) = det.feed(&line, Instant::now()) {
+                let msg = kind.message();
+                if system {
+                    system_notify(&app, "Touch your security key", msg);
+                }
+                let _ = app.emit("security-key-touch", serde_json::json!({ "kind": kind, "message": msg }));
+            }
+        }
+    }
+}
+
 /// After the computer wakes from sleep: if a key is attached to WSL but WSL
 /// can't see it, say so (in the app, and as a system notification while
 /// Siakap is in the background). Nothing is changed without a click.

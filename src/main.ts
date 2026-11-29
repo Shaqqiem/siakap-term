@@ -347,6 +347,12 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.9.3",
+    title: "Touch alerts for a key in WSL",
+    text: "When your security key is attached to WSL and something there waits for a touch, Siakap now says Touch your security key (and sends a Windows notification if Siakap is in the background). Turn it off under Settings > Security key notices.",
+    target: "#btn-security-key",
+  },
+  {
     since: "0.9.2",
     title: "Attached, but not working in WSL?",
     text: "After the laptop sleeps or WSL restarts, a security key can look attached but not work in WSL. Siakap now checks: the Key window says so and Re-attach fixes it, and after waking Siakap tells you. Settings > Security also has Send a test notification.",
@@ -818,7 +824,9 @@ function setCollapsed(c: boolean) {
 document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach((b) =>
   b.addEventListener("click", () => {
     const name = b.dataset.panel as PanelName;
-    if (name === "settings") return openSettings();
+    // Settings works like the other buttons: a second click closes it and
+    // brings back what was there before (the panel stays as it was).
+    if (name === "settings") return tabs.activePage?.id === "settings" ? leavePage() : openSettings();
     if (tabs.activePage) return showPanel(name); // leave Settings, with this panel open
     if (name === currentPanel && !collapsed) setCollapsed(true);
     else showPanel(name);
@@ -1205,6 +1213,20 @@ function keyNotice(title: string, text: string, kind: "ok" | "info") {
   $("toasts").append(t);
   setTimeout(() => t.remove(), 6000);
 }
+
+// The key wants a touch (something in WSL is waiting for it).
+void listen<{ kind: string; message: string }>("security-key-touch", (e) => {
+  document.querySelectorAll(".key-toast.touch").forEach((t) => t.remove());
+  const t = h(
+    "div",
+    { class: "toast key-toast ok touch", role: "alert" },
+    h("span", { class: "key-toast-icon touch-key" }, icon("key", 18)),
+    h("div", {}, h("strong", {}, "Touch your security key"), h("div", { class: "small" }, e.payload.message)),
+  );
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), 15000);
+});
+void listen<string>("security-key-touch-unavailable", (e) => keyNotice("Touch alerts for WSL are off", e.payload, "info"));
 
 // After the laptop wakes: a key usbipd calls "attached" that WSL can't use.
 void listen<{ title: string; check: WslCheck }>("security-key-stale", (e) => {

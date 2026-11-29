@@ -4,6 +4,23 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.3] - 2026-11-29
+
+**"Touch your security key" when the key is attached to WSL.**
+
+### New
+- **The key blinks for something in WSL? Siakap tells you.** When the key is attached to WSL and something there
+  (ssh, git, gpg) waits for a touch, Siakap now shows *Touch your security key*, plus a Windows notification while
+  Siakap is in the background. Siakap watches only the key's own touch requests
+  inside WSL, as root (`wsl -u root`, fixed commands, no shell), only while the key is attached and WSL is running.
+  - FIDO2 keys report "touch needed" themselves, so those alerts are certain; U2F is a reliable inference; smart-card
+    (PIV/OpenPGP) alerts are estimates, as a slow operation looks the same.
+  - On by default; turn it off in Settings → Security → *Tell me when the key wants a touch in WSL*.
+  - If the WSL kernel has no USB monitor (`usbmon`), Siakap says so once and doesn't retry for a while.
+
+### Fixed
+- Clicking **Settings** again now closes it and brings back what was there, like the other buttons on the left.
+
 ## [0.9.2] - 2026-11-28
 
 **A security key that looks attached but doesn't work in WSL: Siakap now notices and fixes it.**
@@ -480,6 +497,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.3]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.8.5...v0.9.0

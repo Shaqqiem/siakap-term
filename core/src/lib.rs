@@ -29,6 +29,7 @@ pub mod serial;
 pub mod sftp;
 pub mod ssh;
 pub mod termlog;
+pub mod touchwatch;
 pub mod update;
 pub mod vault;
 pub mod wallpaper;

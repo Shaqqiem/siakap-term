@@ -424,7 +424,7 @@ pub fn verdict(attached: usize, wsl: Option<&WslView>) -> (Option<&'static str>,
     }
 }
 
-fn wsl_exe() -> Option<String> {
+pub fn wsl_exe() -> Option<String> {
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {
         let p = std::path::Path::new(&root).join("System32").join("wsl.exe");

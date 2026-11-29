@@ -133,6 +133,10 @@ pub fn run() {
                 }
             })?;
 
+            // "Touch your security key" for a key attached to WSL.
+            let handle = app.handle().clone();
+            std::thread::Builder::new().name("touch-watch".into()).spawn(move || commands::touch_watch_loop(handle))?;
+
             // Auto-lock watchdog. Activity is reported by the UI (keyboard and
             // mouse input), never by terminal output.
             let handle = app.handle().clone();

@@ -888,6 +888,15 @@ export class SettingsPanel {
           ? "When a security key is plugged in or removed, moved to WSL or back to Windows (by Siakap or any other tool), when signing in waits for you to touch it, and when WSL can't see an attached key after the computer wakes."
           : "When a security key is plugged in or removed, and when signing in waits for you to touch it.",
       ),
+      ...(isWindows
+        ? [
+            this.toggle(
+            "touchWsl",
+            "Tell me when the key wants a touch in WSL",
+            "When the key is attached to WSL and something there (ssh, git, gpg) waits for a touch. Siakap watches only the key's own touch requests inside WSL, as root, while the key is attached; nothing is stored. Smart-card (PIV) alerts are estimates.",
+          ),
+          ]
+        : []),
       this.toggle(
         "systemNotifications",
         `Also as ${isMac ? "macOS" : isWindows ? "Windows" : "system"} notifications`,

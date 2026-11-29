@@ -68,6 +68,9 @@ It runs on Linux too (build it from source).
   in or removed, or (on Windows) moved to WSL and back, also by other tools. While Siakap is in the background they
   also come as Windows or macOS notifications. Settings has a *Send a test notification* button. Both can be turned
   off.
+- **Touch alerts for a key in WSL (Windows).** When the key is attached to WSL and something there waits for a
+  touch, Siakap says *Touch your security key*, by watching the key's own touch requests
+  inside WSL. On by default, with a switch in Settings.
 - **A key that looks attached but doesn't work.** After sleep or a WSL restart, usbipd can say a key is attached while
   WSL can't see it. The Key window checks WSL itself, says so, and **Re-attach** fixes it. After the computer wakes,
   Siakap checks and tells you. It never starts WSL to check, and never changes anything without a click.

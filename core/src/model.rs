@@ -480,6 +480,8 @@ pub struct Settings {
     pub key_notices: bool,
     /// Also show notices as system notifications while Siakap is in the background.
     pub system_notifications: bool,
+    /// Windows: watch a key attached to WSL for touch requests (inside WSL, as root).
+    pub touch_wsl: bool,
     pub start_maximized: bool,
     // ---- connections
     /// SSH keep-alive interval in seconds (0 = off).
@@ -602,6 +604,7 @@ impl Default for Settings {
             notify_background: true,
             key_notices: true,
             system_notifications: true,
+            touch_wsl: true,
             start_maximized: false,
             ssh_keepalive_secs: 30,
             ssh_connect_timeout_secs: 20,
