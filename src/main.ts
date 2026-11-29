@@ -267,6 +267,27 @@ function openAdmin() {
       report: () => void openReport(),
       trust: (h, p, k, f) => tabs.askTrust(h, p, k, f),
       keyChanged: (m, k, f, t) => tabs.keyChanged(m, k, f, t),
+      // These two show on a terminal: switch to it first (the preview tab stays open).
+      find: () => {
+        leavePage();
+        tabs.openFind();
+      },
+      touchBox: (server) => {
+        leavePage();
+        const p = tabs.focusedPane;
+        if (!p) return toast("Open a terminal first.", "info");
+        tabs.touchNotice(p, server);
+        window.setTimeout(() => tabs.touchNotice(p, null), 8000);
+      },
+      forwards: (list) => {
+        const p = tabs.focusedPane;
+        if (p) tabs.showForwards(p, list);
+      },
+      askReplace: (name, dir, folder) => sftp.askReplace(name, dir, true, folder),
+      keyNotice,
+      touchToast,
+      wakeToast,
+      chooseKey: (devices, wsl) => chooseKey(devices, wsl).then(() => undefined),
       lock: () => void lockNow(),
       leave: () => {
         try {
@@ -1215,31 +1236,33 @@ function keyNotice(title: string, text: string, kind: "ok" | "info") {
 }
 
 // The key wants a touch (something in WSL is waiting for it).
-void listen<{ kind: string; message: string }>("security-key-touch", (e) => {
+function touchToast(message: string) {
   document.querySelectorAll(".key-toast.touch").forEach((t) => t.remove());
   const t = h(
     "div",
     { class: "toast key-toast ok touch", role: "alert" },
     h("span", { class: "key-toast-icon touch-key" }, icon("key", 18)),
-    h("div", {}, h("strong", {}, "Touch your security key"), h("div", { class: "small" }, e.payload.message)),
+    h("div", {}, h("strong", {}, "Touch your security key"), h("div", { class: "small" }, message)),
   );
   $("toasts").append(t);
   setTimeout(() => t.remove(), 15000);
-});
+}
+void listen<{ kind: string; message: string }>("security-key-touch", (e) => touchToast(e.payload.message));
 void listen<string>("security-key-touch-unavailable", (e) => keyNotice("Touch alerts for WSL are off", e.payload, "info"));
 
 // After the laptop wakes: a key usbipd calls "attached" that WSL can't use.
-void listen<{ title: string; check: WslCheck }>("security-key-stale", (e) => {
+function wakeToast(title: string, check: WslCheck) {
   const fix = h("button", { type: "button", "data-f": "key-fix", onclick: () => (t.remove(), $("btn-security-key").click()) }, "Open Key");
   const t = h(
     "div",
     { class: "toast key-toast info" },
     h("span", { class: "key-toast-icon" }, icon("key", 18)),
-    h("div", {}, h("strong", {}, e.payload.title), h("div", { class: "small" }, e.payload.check.message), h("div", { class: "key-toast-actions" }, fix)),
+    h("div", {}, h("strong", {}, title), h("div", { class: "small" }, check.message), h("div", { class: "key-toast-actions" }, fix)),
   );
   $("toasts").append(t);
   setTimeout(() => t.remove(), 30000);
-});
+}
+void listen<{ title: string; check: WslCheck }>("security-key-stale", (e) => wakeToast(e.payload.title, e.payload.check));
 
 void listen("vault-locked", () => showLock(lockMode(), passwordless ? "" : "Locked after inactivity."));
 

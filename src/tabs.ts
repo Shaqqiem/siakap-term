@@ -593,9 +593,8 @@ export class TabManager {
     return true;
   }
 
-  /** Keyboard-interactive questions (one-time codes, 2FA) asked while signing in. */
   /** "Touch your security key" over the pane while a FIDO key waits. */
-  private touchNotice(pane: Pane, server: string | null) {
+  touchNotice(pane: Pane, server: string | null) {
     pane.el.querySelector(".touch-notice")?.remove();
     if (!server || pane.disposed || this.settings?.keyNotices === false) return;
     pane.el.append(
@@ -609,7 +608,7 @@ export class TabManager {
   }
 
   /** Which port forwards started with this connection. */
-  private showForwards(pane: Pane, list: ForwardStatus[]) {
+  showForwards(pane: Pane, list: ForwardStatus[]) {
     pane.forwards = list;
     const ok = list.filter((f) => f.ok);
     const bad = list.filter((f) => !f.ok);
@@ -624,31 +623,7 @@ export class TabManager {
       if ("touch" in msg) return this.touchNotice(pane, msg.touch);
       const req = msg;
       if (pane.disposed) return void api.sshPromptAnswer(req.id, null).catch(() => {});
-      const answers = await modal<string[] | null>(
-        req.name || "Sign-in question",
-        (close) => {
-          const inputs = req.prompts.map((p) => h("input", { type: p.echo ? "text" : "password", autocomplete: p.echo ? "off" : "one-time-code", spellcheck: "false" }) as HTMLInputElement);
-          const submit = () => close(inputs.map((i) => i.value));
-          inputs.forEach((i, n) => i.addEventListener("keydown", (e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            if (n < inputs.length - 1) inputs[n + 1].focus();
-            else submit();
-          }));
-          return {
-            body: h(
-              "div",
-              { class: "kbd-prompt" },
-              h("p", { class: "muted small" }, `${req.server || `${session.user}@${session.host}`} is asking:`),
-              req.instructions ? h("p", { class: "pre" }, req.instructions) : null,
-              ...req.prompts.map((p, n) => field(p.prompt.trim() || "Answer", inputs[n])),
-            ),
-            actions: [h("button", { type: "button", onclick: () => close(null) }, "Cancel"), h("button", { type: "button", class: "primary", onclick: submit }, "Sign in")],
-            focus: inputs[0],
-          };
-        },
-        { dismissValue: null },
-      );
+      const answers = await signInDialog(req, `${session.user}@${session.host}`);
       api.sshPromptAnswer(req.id, answers).catch(() => {});
     };
     return ch;
@@ -1536,4 +1511,35 @@ export async function chooseShell(): Promise<{ id: string; label: string } | nul
     return null;
   }
   return shells[0];
+}
+
+/** The server's keyboard-interactive questions (one-time codes, 2FA): the answers, or null if cancelled. */
+export function signInDialog(req: Pick<KbdRequest, "name" | "instructions" | "prompts" | "server">, fallbackServer: string): Promise<string[] | null> {
+  return modal<string[] | null>(
+    req.name || "Sign-in question",
+    (close) => {
+      const inputs = req.prompts.map((p) => h("input", { type: p.echo ? "text" : "password", autocomplete: p.echo ? "off" : "one-time-code", spellcheck: "false" }) as HTMLInputElement);
+      const submit = () => close(inputs.map((i) => i.value));
+      inputs.forEach((i, n) =>
+        i.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          if (n < inputs.length - 1) inputs[n + 1].focus();
+          else submit();
+        }),
+      );
+      return {
+        body: h(
+          "div",
+          { class: "kbd-prompt" },
+          h("p", { class: "muted small" }, `${req.server || fallbackServer} is asking:`),
+          req.instructions ? h("p", { class: "pre" }, req.instructions) : null,
+          ...req.prompts.map((p, n) => field(p.prompt.trim() || "Answer", inputs[n])),
+        ),
+        actions: [h("button", { type: "button", onclick: () => close(null) }, "Cancel"), h("button", { type: "button", class: "primary", onclick: submit }, "Sign in")],
+        focus: inputs[0],
+      };
+    },
+    { dismissValue: null },
+  );
 }

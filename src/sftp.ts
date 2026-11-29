@@ -19,6 +19,17 @@ function skippedNote(skipped: string[]): string {
   const shown = skipped.slice(0, 3).join(", ");
   return ` Skipped ${skipped.length} (links, special files or names this side can't store): ${shown}${skipped.length > 3 ? ", ..." : ""}`;
 }
+/** Asks before deleting; a folder says it includes everything inside. */
+export function confirmDelete(path: string, folder: boolean): Promise<boolean> {
+  return confirmDialog(
+    folder ? "Delete folder?" : "Delete file?",
+    folder
+      ? `Permanently delete ${path} and everything inside it?\n\nThis can't be undone. Links inside are removed as links; whatever they point to is left alone.`
+      : `Permanently delete ${path}?`,
+    folder ? "Delete folder" : "Delete",
+    { danger: true },
+  );
+}
 function baseName(p: string): string {
   return p.split(/[\\/]/).pop() || p;
 }
@@ -217,14 +228,7 @@ export class SftpPanel {
   private async remove(e: SftpEntry) {
     // A link to a folder is removed as a link; what it points to stays.
     const tree = e.isDir && !e.isSymlink;
-    const ok = await confirmDialog(
-      tree ? "Delete folder?" : "Delete file?",
-      tree
-        ? `Permanently delete ${e.path} and everything inside it?\n\nThis can't be undone. Links inside are removed as links; whatever they point to is left alone.`
-        : `Permanently delete ${e.path}?`,
-      tree ? "Delete folder" : "Delete",
-      { danger: true },
-    );
+    const ok = await confirmDelete(e.path, tree);
     const id = this.termId;
     if (!ok || id === null) return;
     if (!tree) {
@@ -302,7 +306,7 @@ export class SftpPanel {
   }
 
   /** Ask before replacing a file that already exists on the server. */
-  private askReplace(name: string, dir: string, many: boolean, folder = false): Promise<"replace" | "skip" | "all-replace" | "all-skip" | "cancel"> {
+  askReplace(name: string, dir: string, many: boolean, folder = false): Promise<"replace" | "skip" | "all-replace" | "all-skip" | "cancel"> {
     return modal<"replace" | "skip" | "all-replace" | "all-skip" | "cancel">(
       folder ? "Folder already on the server" : "Replace file on the server?",
       (close) => {

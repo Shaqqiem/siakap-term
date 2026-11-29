@@ -4,6 +4,12 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.4] - 2026-11-29
+
+### Changed
+- Internal clean-ups in how a few dialogs are built (sign-in questions, SFTP delete confirmation, security key
+  notices). Nothing changes in how Siakap looks or works.
+
 ## [0.9.3] - 2026-11-29
 
 **"Touch your security key" when the key is attached to WSL.**
@@ -497,6 +503,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.4]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.0...v0.9.1

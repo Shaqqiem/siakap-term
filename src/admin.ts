@@ -2,7 +2,7 @@
 // and message the app has, with made-up sample data. Nothing here connects,
 // changes sessions or reads secrets; style buttons change settings like the
 // Appearance page does.
-import { api, messageOf, type AnimStyle, type Settings, type UiStyle } from "./api";
+import { api, messageOf, type AnimStyle, type ForwardStatus, type KeyDevice, type Settings, type UiStyle, type WslCheck } from "./api";
 import { diagEvents } from "./diag";
 import { showCredits } from "./eggs";
 import { icon } from "./icons";
@@ -10,6 +10,9 @@ import { loader, type LoaderStyle } from "./loader";
 import { swimBy } from "./screensaver";
 import { play, type SoundName } from "./sound";
 import { showSplash } from "./splash";
+import { isMac, isWindows } from "./platform";
+import { confirmDelete } from "./sftp";
+import { signInDialog } from "./tabs";
 import { alertDialog, confirmDialog, h, promptDialog, toast } from "./ui";
 import { resolveApp, resolveTerm } from "./wallpaper";
 
@@ -27,6 +30,15 @@ export interface AdminContext {
   keyChanged: (message: string, known: string, fp: string, keyType: string) => Promise<void>;
   lock: () => void;
   leave: () => void;
+  // ---- 0.9 previews
+  find: () => void;
+  touchBox: (server: string) => void;
+  forwards: (list: ForwardStatus[]) => void;
+  askReplace: (name: string, dir: string, folder: boolean) => Promise<unknown>;
+  keyNotice: (title: string, text: string, kind: "ok" | "info") => void;
+  touchToast: (message: string) => void;
+  wakeToast: (title: string, check: WslCheck) => void;
+  chooseKey: (devices: KeyDevice[], wsl: WslCheck | null) => Promise<void>;
 }
 
 const STYLES: [UiStyle, string][] = [
@@ -50,6 +62,56 @@ const DAYS: [string, Date][] = [
   ["Friday the 13th", new Date(2026, 10, 13)],
 ];
 const FP = "SHA256:q6Hn3cU1v0xJ2lB9fKpR8tYwE4aZ7mDsQe5LgVhN0uI";
+
+// Sample security keys and WSL answers (made up; nothing is read from the PC).
+const KEY_ATTACHED: KeyDevice = {
+  busId: "1-7",
+  description: "USB Input Device, Microsoft Usbccid Smartcard Reader (WUDF)",
+  instanceId: "USB\\VID_0000&PID_0000\\SAMPLE",
+  persistedGuid: "00000000-0000-4000-8000-000000000001",
+  shared: true,
+  attached: true,
+  state: "Attached",
+  recommended: true,
+};
+const KEY_OTHER: KeyDevice = { ...KEY_ATTACHED, busId: "2-1", description: "FIDO only", instanceId: "USB\\VID_0000&PID_0001\\SAMPLE", persistedGuid: null, shared: false, attached: false, state: "Not shared", recommended: false };
+const WSL_VIEW = { running: true, distro: "OracleLinux_9_1", yubicoDevices: 0 };
+const CHECK_STALE: WslCheck = {
+  attached: 1,
+  wsl: WSL_VIEW,
+  problem: "stale",
+  message: "usbipd says the security key is attached to WSL, but WSL (OracleLinux_9_1) can't see it. This often happens after the laptop sleeps or WSL restarts. Re-attach rebuilds the connection.",
+};
+const CHECK_OFF: WslCheck = {
+  attached: 1,
+  wsl: { running: false, distro: null, yubicoDevices: 0 },
+  problem: "notRunning",
+  message: "usbipd says the security key is attached to WSL, but WSL isn't running, so nothing can use it. Open your WSL terminal and choose Re-attach, or Detach to give the key back to Windows.",
+};
+const CHECK_OK: WslCheck = { attached: 1, wsl: { ...WSL_VIEW, yubicoDevices: 1 }, problem: null, message: "WSL (OracleLinux_9_1) can see the key." };
+// The same texts the backend sends.
+const TOUCH_FIDO = "Something in WSL is waiting for you to touch your security key. Touch it to continue.";
+const TOUCH_CARD = "A smart-card operation in WSL is waiting. If your security key is blinking, touch it. (A slow operation can also cause this.)";
+
+/** Show the Mac window layout (Siakap's own buttons hidden, room for the system's), with stand-in dots. */
+function macLayout(on: boolean) {
+  const root = document.documentElement;
+  if (on) {
+    root.dataset.adminRealOs ??= root.dataset.os ?? "";
+    root.dataset.os = "mac";
+    if (!document.querySelector(".admin-traffic")) {
+      for (const [i, c] of ["#ff5f57", "#febc2e", "#28c840"].entries()) {
+        const d = h("div", { class: "admin-traffic" });
+        d.style.cssText = `position:fixed;z-index:9999;width:12px;height:12px;border-radius:50%;top:12px;left:${14 + i * 20}px;background:${c};pointer-events:none`;
+        document.body.append(d);
+      }
+    }
+  } else {
+    root.dataset.os = root.dataset.adminRealOs || (isMac ? "mac" : isWindows ? "windows" : "linux");
+    delete root.dataset.adminRealOs;
+    document.querySelectorAll(".admin-traffic").forEach((d) => d.remove());
+  }
+}
 
 export function buildAdmin(ctx: AdminContext): HTMLElement {
   const btn = (label: string, run: () => unknown, cls = "") =>
@@ -80,6 +142,8 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
       `Style          ${s.uiStyle} · animations ${s.animations}`,
       `Wallpaper      app ${s.wallpaper} → ${resolveApp(s)} · terminal ${s.termWallpaper} → ${resolveTerm(s)}`,
       `Theme          ${s.themeName}`,
+      `Key notices    ${s.keyNotices ? "on" : "off"} · touch alerts in WSL ${s.touchWsl ? "on" : "off"} · system notifications ${s.systemNotifications ? "on" : "off"}`,
+      `Layout         ${document.documentElement.dataset.os ?? "?"}${document.documentElement.dataset.adminRealOs !== undefined ? " (preview)" : ""}`,
       `Window         ${innerWidth}×${innerHeight} @ ${devicePixelRatio}x`,
       `Events logged  ${diagEvents().length}`,
     ].join("\n");
@@ -171,6 +235,68 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
       btn("Appearance", () => ctx.openSettings("appearance")),
       btn("About and updates", () => ctx.openSettings("about")),
       btn("Report a problem", ctx.report),
+    ),
+    group(
+      "Terminal",
+      "Find and the touch box switch to your terminal to show there (the Preview tab stays open). Sample servers; nothing connects.",
+      btn("Find bar", ctx.find),
+      btn("Sign-in question (2FA)", () =>
+        signInDialog({ server: "deploy@web01.example.com", name: "Two-step sign-in", instructions: "Enter the 6-digit code from your authenticator app.", prompts: [{ prompt: "Verification code:", echo: false }] }, ""),
+      ),
+      btn("Sign-in, two questions", () =>
+        signInDialog({ server: "admin@bastion.example.com", name: "", instructions: "", prompts: [{ prompt: "Password:", echo: false }, { prompt: "Token serial (shown):", echo: true }] }, ""),
+      ),
+      btn("Touch your security key (box)", () => ctx.touchBox("deploy@web01.example.com")),
+    ),
+    group(
+      "Port forwarding and jump hosts",
+      "The notices shown after connecting.",
+      btn("Forwards started", () =>
+        ctx.forwards([
+          { text: "-L 127.0.0.1:8080 → db.internal:5432", ok: true, error: null, public: false },
+          { text: "-D SOCKS 127.0.0.1:1080", ok: true, error: null, public: false },
+          { text: "-R server 0.0.0.0:9000 → 127.0.0.1:3000", ok: true, error: null, public: true },
+        ]),
+      ),
+      btn("Port already in use", () => ctx.forwards([{ text: "-L 127.0.0.1:8080 → db.internal:5432", ok: false, error: "Port 8080 on 127.0.0.1 is already in use.", public: false }])),
+      btn("Jump host sign-in failed", () => toast("Jump host bastion.example.com:22: Authentication failed: the password was rejected.", "error")),
+      btn("Jump host loop", () => alertDialog("Save session", "A session can't be its own jump host (directly or through others).")),
+    ),
+    group(
+      "SFTP folders",
+      "Sample names; nothing on any server is touched.",
+      btn("Folder already on the server", () => ctx.askReplace("project", "/home/deploy", true)),
+      btn("Replace file?", () => ctx.askReplace("notes.txt", "/home/deploy", false)),
+      btn("Delete folder", () => confirmDelete("/home/deploy/old-builds", true)),
+      btn("Folder uploaded, some skipped", () => toast("Uploaded project: 42 files. Skipped 2 (links, special files or names this side can't store): build/latest, run/socket", "info", 8000)),
+      btn("Folder downloaded", () => toast("Downloaded project: 42 files, 3.1 MiB.", "ok", 3000)),
+    ),
+    group(
+      "Security key",
+      "Sample keys and WSL answers; nothing reads the key, usbipd or WSL. Key window buttons do nothing here.",
+      btn("Connected", () => ctx.keyNotice("Security key - connected", "A security key was plugged in.", "ok")),
+      btn("Removed", () => ctx.keyNotice("Security key - removed", "A security key was unplugged.", "info")),
+      btn("Attached to WSL", () => ctx.keyNotice("Security key - attached", "BUSID 1-7. Ready for WSL USB access.", "ok")),
+      btn("Back on Windows", () => ctx.keyNotice("Security key - detached", "BUSID 1-3. Available to Windows again.", "ok")),
+      btn("Re-attached", () => ctx.keyNotice("Security key - re-attached", "BUSID 1-7. WSL can see the key again.", "ok")),
+      btn("Touch alert (WSL, FIDO)", () => ctx.touchToast(TOUCH_FIDO)),
+      btn("Touch alert (WSL, smart card)", () => ctx.touchToast(TOUCH_CARD)),
+      btn("Touch alerts unavailable", () =>
+        ctx.keyNotice("Touch alerts for WSL are off", "This WSL kernel has no USB monitor (usbmon), so Siakap can't see when a key attached to WSL wants a touch.", "info"),
+      ),
+      btn("After waking: WSL can't see it", () => ctx.wakeToast("Security key: WSL can't see it", CHECK_STALE)),
+      btn("After waking: WSL not running", () => ctx.wakeToast("Security key attached, but WSL isn't running", CHECK_OFF)),
+      btn("Key window: WSL can't see it", () => ctx.chooseKey([KEY_ATTACHED, KEY_OTHER], CHECK_STALE)),
+      btn("Key window: WSL not running", () => ctx.chooseKey([KEY_ATTACHED, KEY_OTHER], CHECK_OFF)),
+      btn("Key window: all fine", () => ctx.chooseKey([KEY_ATTACHED], CHECK_OK)),
+      btn("Key window: not attached", () => ctx.chooseKey([{ ...KEY_ATTACHED, busId: "1-3", attached: false, state: "Shared" }, KEY_OTHER], null)),
+      btn("Real test notification", () => api.notifyTest().then(() => toast("Test notification sent.", "ok", 2500))),
+    ),
+    group(
+      "Mac layout",
+      "Shows the Mac window layout here: Siakap's own window buttons hidden and room for the Mac's (coloured dots stand in for them).",
+      btn("Mac layout on", () => (macLayout(true), refreshInfo())),
+      btn("Back to normal", () => (macLayout(false), refreshInfo())),
     ),
     group("Sounds", "", ...SOUNDS.map((n) => btn(n, () => play(n)))),
     h("section", { class: "set-section admin-group" }, h("h2", {}, "Recent events"), h("div", { class: "admin-buttons" }, btn("Refresh", showEvents)), events),
