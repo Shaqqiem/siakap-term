@@ -61,6 +61,8 @@ export class SettingsPanel {
   private revertBtn = h("button", { type: "button", class: "small-btn", title: "Put back every setting as it was when you opened Settings" }, icon("refresh", 14), " Revert all") as HTMLButtonElement;
   /** Set by main.ts: show the screensaver now. */
   onPreviewScreensaver?: () => void;
+  /** Set by main.ts: open the fishing game. */
+  onPlayFishing?: () => void;
 
   constructor(
     private onSaved: (s: Settings) => void,
@@ -768,6 +770,12 @@ export class SettingsPanel {
       this.sub("Screensaver"),
       this.choice("screensaverMinutes", "Show the swimming siakap after", "Pixel-art siakap swim across the screen when you're away. Move the mouse or press a key to come back; that key isn't typed anywhere.", [["0", "Never"], ["2", "2 minutes"], ["5", "5 minutes"], ["10", "10 minutes"], ["15", "15 minutes"], ["30", "30 minutes"]], (v) => Number(v)),
       this.row("Preview", "", h("button", { type: "button", onclick: () => this.onPreviewScreensaver?.() }, "Show it now")),
+      this.sub("Games"),
+      this.row(
+        "Fishing",
+        "Cast, wait for a bite, and reel in siakap, tilapia, keli and kembung (and the odd boot). It's a beta: tell us what to improve.",
+        h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-fishing", onclick: () => this.onPlayFishing?.() }, "Play")),
+      ),
       this.sub("Welcome splash"),
       this.toggle("splash", "Show a welcome splash when Siakap starts", "The logo, a greeting and the version, for about two seconds. Click or press a key to skip it."),
     ];

@@ -39,6 +39,7 @@ export interface AdminContext {
   touchToast: (message: string) => void;
   wakeToast: (title: string, check: WslCheck) => void;
   chooseKey: (devices: KeyDevice[], wsl: WslCheck | null) => Promise<void>;
+  fishing: () => void;
 }
 
 const STYLES: [UiStyle, string][] = [
@@ -298,6 +299,7 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
       btn("Mac layout on", () => (macLayout(true), refreshInfo())),
       btn("Back to normal", () => (macLayout(false), refreshInfo())),
     ),
+    group("Games", "", btn("Fishing (Beta)", ctx.fishing)),
     group("Sounds", "", ...SOUNDS.map((n) => btn(n, () => play(n)))),
     h("section", { class: "set-section admin-group" }, h("h2", {}, "Recent events"), h("div", { class: "admin-buttons" }, btn("Refresh", showEvents)), events),
   );

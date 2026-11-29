@@ -79,7 +79,7 @@ It runs on Linux too (build it from source).
 - **Themes that reskin everything.** A theme colours the terminals, the whole app (light themes give a light app) and
   the app icon.
 - **Sound and fun.** A chime when long commands finish, soft interface sounds, a pixel-siakap screensaver and a
-  welcome splash, all optional.
+  welcome splash, all optional. And **Fishing (Beta)**: a little pixel-art fishing game in its own tab.
 - **Themes.** Nearly 40 colour themes (Catppuccin, Rosé Pine, Dracula, Nord, Gruvbox, Tokyo Night, Kanagawa,
   Everforest, Solarized and Siakap originals such as Laut Dalam, Teh Tarik and Batik). A theme editor with a live
   preview sets the terminal colours and the app's own colours (Save, or Save as a new theme to reuse), and themes

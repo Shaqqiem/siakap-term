@@ -1,4 +1,5 @@
 import "./styles.css";
+import { buildFishing } from "./fishing";
 import { appShortcut, isMac, isWindows } from "./platform";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
@@ -78,6 +79,12 @@ const sftp = new SftpPanel(tabs, () => !collapsed && currentPanel === "sftp" && 
 const settingsPanel = new SettingsPanel((s) => applySettings(s), (kind) => void startTour(kind, kind === "whatsNew" ? previousMinor() : undefined));
 settingsPanel.onPasswordModeChanged = () => void refreshVaultStatus().catch(() => {});
 settingsPanel.onPreviewScreensaver = () => screensaver.start();
+settingsPanel.onPlayFishing = () => openFishing();
+/** The fishing game, in its own tab. */
+function openFishing() {
+  tabs.openPage("fishing", "Fishing (Beta)", "play", () => buildFishing(() => siakapAccent));
+  window.setTimeout(() => (document.querySelector(".fish-canvas") as HTMLElement | null)?.focus(), 50);
+}
 settingsPanel.prepareInstall = async () => {
   const live = tabs.allPanes().filter((p) => p.status === "connected").length;
   if (live && !(await confirmDialog("Install the update now?", `Siakap will close to install the update and then open again. ${live} open session${live === 1 ? "" : "s"} will be disconnected.`, "Install now"))) return false;
@@ -288,6 +295,7 @@ function openAdmin() {
       touchToast,
       wakeToast,
       chooseKey: (devices, wsl) => chooseKey(devices, wsl).then(() => undefined),
+      fishing: () => openFishing(),
       lock: () => void lockNow(),
       leave: () => {
         try {
@@ -366,6 +374,13 @@ const ALL_STEPS: TourStep[] = [
     text: "In MobaXterm, export your sessions (.mxtsessions) and macros (.mxtmacros). Then click the import button here and pick both files at once. Folders, serial ports, WSL, SSH and login macros come across.",
     target: '#panel-macros button[title^="Import"]',
     before: () => showPanel("macros"),
+  },
+  {
+    since: "0.9.5",
+    title: "Fishing (Beta)",
+    text: "Take a break: Settings > Sound and effects > Games > Play opens a little fishing game in its own tab. Hold to cast, strike when a fish bites, and reel in without snapping the line. Look out for the golden siakap.",
+    target: "#set-sound",
+    before: () => openSettings("sound"),
   },
   {
     since: "0.9.3",

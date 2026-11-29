@@ -4,6 +4,17 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.9.5] - 2026-11-29
+
+**Fishing (Beta).**
+
+### New
+- **Fishing**, a small pixel-art game in its own tab (Settings → Sound and effects → Games → *Play*). Hold to cast
+  (longer = further), move the hook up or down, strike when a fish bites, then reel in: hold to pull, and let go when
+  the line turns red or it snaps. Siakap, tilapia, keli and kembung swim at different depths and fight differently;
+  now and then there's a golden siakap, or an old boot. Your best score and biggest catch are remembered on this PC.
+  It's a beta: tell us what to improve. The game only runs while its tab is in front.
+
 ## [0.9.4] - 2026-11-29
 
 ### Changed
@@ -503,6 +514,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.9.5]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.1...v0.9.2

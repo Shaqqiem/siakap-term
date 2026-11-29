@@ -595,3 +595,15 @@ svg.icon.flip-up { transform: rotate(180deg); }
 .key-warn > svg { color: var(--warn); flex: none; margin-top: 1px; }
 .key-ok { color: var(--ok); margin-bottom: 8px; }
 .key-toast-actions { margin-top: 8px; }
+
+/* ---------------------------------------------------------------- fishing (beta) */
+.badge.beta { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); color: var(--accent); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.fish-page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 18px; }
+.fish-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fish-head h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 8px; }
+.fish-head h1 .badge { font-size: 11px; }
+.fish-help { margin: 0; }
+.fish-canvas { flex: 1; min-height: 240px; width: 100%; border-radius: 10px; border: 1px solid var(--line); image-rendering: pixelated; cursor: crosshair; touch-action: none; outline: none; }
+.fish-canvas:focus-visible { border-color: var(--accent); }
+.fish-status { font-weight: 500; min-height: 1.4em; }
+.fish-log { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); min-height: 1.2em; }
