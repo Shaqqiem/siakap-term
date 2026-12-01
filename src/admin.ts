@@ -15,6 +15,8 @@ import { confirmDelete } from "./sftp";
 import { signInDialog } from "./tabs";
 import { alertDialog, confirmDialog, h, promptDialog, toast } from "./ui";
 import { resolveApp, resolveTerm } from "./wallpaper";
+import { UPDATE_ANIMATIONS } from "./anim/index";
+import { previewAnimation } from "./anim/overlay";
 
 export interface AdminContext {
   version: string;
@@ -299,6 +301,17 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
       btn("Mac layout on", () => (macLayout(true), refreshInfo())),
       btn("Back to normal", () => (macLayout(false), refreshInfo())),
     ),
+    (() => {
+      const sim = h("input", { type: "checkbox" }) as HTMLInputElement;
+      const ver = h("input", { value: "0.10.0", spellcheck: "false", size: 8, title: "Version shown in the animation" }) as HTMLInputElement;
+      return group(
+        `Update animations (${UPDATE_ANIMATIONS.length})`,
+        "Each one as it plays in the update window. With \"pretend install\", the installing part follows made-up progress (with a pause) like a real install, and the catch starts when it reaches 100%. Arrow keys step through them.",
+        h("label", { class: "check small" }, sim, " Pretend install"),
+        h("label", { class: "small" }, "Version ", ver),
+        ...UPDATE_ANIMATIONS.map((a) => btn(a.name, () => previewAnimation(a.id, { version: ver.value.trim() || ctx.version, simulateInstall: sim.checked }))),
+      );
+    })(),
     group("Games", "", btn("Fishing (Beta)", ctx.fishing)),
     group("Sounds", "", ...SOUNDS.map((n) => btn(n, () => play(n)))),
     h("section", { class: "set-section admin-group" }, h("h2", {}, "Recent events"), h("div", { class: "admin-buttons" }, btn("Refresh", showEvents)), events),

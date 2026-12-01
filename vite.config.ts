@@ -16,5 +16,7 @@ export default defineConfig({
     minify: "esbuild",
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 1500,
+    // Two pages: the app, and the small window shown while an update installs.
+    rollupOptions: { input: { main: "index.html", updater: "updater.html" } },
   },
 });

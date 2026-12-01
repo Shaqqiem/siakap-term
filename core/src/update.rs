@@ -294,17 +294,74 @@ pub fn download_installer(info: &UpdateInfo, dir: &Path, progress: &mut dyn FnMu
     Ok(path)
 }
 
-/// Run a downloaded installer: passive (a progress window, no questions), then
-/// start Siakap again. The caller exits the app straight after.
-pub fn run_installer(path: &Path) -> Result<()> {
+/// The update animations (the same list as `src/anim/ids.json`).
+pub const ANIMATIONS: [&str; 22] = [
+    "sampan-first",
+    "sampan",
+    "pocket",
+    "ink",
+    "terminal",
+    "sunset",
+    "ice",
+    "arcade",
+    "abyss",
+    "storm",
+    "kampung",
+    "wayang",
+    "cosmic",
+    "koi",
+    "first-person",
+    "paper",
+    "island",
+    "below",
+    "comic",
+    "led",
+    "watercolour",
+    "hologram",
+];
+
+pub fn is_animation(id: &str) -> bool {
+    ANIMATIONS.contains(&id)
+}
+
+/// The folder downloads and the update helper live in.
+pub fn update_dir() -> PathBuf {
+    std::env::temp_dir().join("siakap-update")
+}
+
+/// Is `path` a setup.exe that `download_installer` saved in `dir`?
+pub fn is_downloaded_installer(path: &Path, dir: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    path.parent() == Some(dir)
+        && name.starts_with("Siakap-Terminal-")
+        && name.ends_with("-setup.exe")
+        && name.len() < 80
+        && !name.contains("..")
+        && path.is_file()
+}
+
+/// Is `path` an installed Siakap (the program the helper opens afterwards)?
+pub fn is_siakap_program(path: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    path.is_absolute() && (name == "siakap-terminal.exe" || name == "siakap-terminal") && path.is_file()
+}
+
+/// A version as shown in the helper's title ("0.10.0"): digits and dots only.
+pub fn is_plain_version(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 20 && v.chars().all(|c| c.is_ascii_digit() || c == '.') && parts(v).is_some()
+}
+
+/// Run a downloaded installer without any window of its own (the update
+/// helper shows the animation instead) and wait for it. Returns its exit code.
+pub fn run_installer_silent(path: &Path) -> Result<i32> {
     if !cfg!(windows) {
         return Err(CoreError::invalid("Installing updates from the app is only available on Windows."));
     }
-    std::process::Command::new(path)
-        .args(["/P", "/R"])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| CoreError::invalid(format!("Couldn't start the installer: {e}")))
+    let status = std::process::Command::new(path)
+        .arg("/S")
+        .status()
+        .map_err(|e| CoreError::invalid(format!("Couldn't start the installer: {e}")))?;
+    Ok(status.code().unwrap_or(-1))
 }
 
 /// Open a release page in the default browser (only GitHub release pages of this app).
@@ -420,6 +477,33 @@ mod tests {
         let u = check("0.0.1").unwrap();
         eprintln!("{u:?}");
         assert!(u.newer && is_release_page(&u.url));
+    }
+
+    #[test]
+    fn animation_list_matches_the_app() {
+        let ids: Vec<String> = serde_json::from_str(include_str!("../../src/anim/ids.json")).unwrap();
+        assert_eq!(ids, ANIMATIONS.to_vec());
+        assert!(is_animation("storm") && !is_animation("random") && !is_animation("../x"));
+    }
+
+    #[test]
+    fn helper_arguments_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("Siakap-Terminal-0.10.0-setup.exe");
+        std::fs::write(&good, b"x").unwrap();
+        assert!(is_downloaded_installer(&good, dir.path()));
+        let other = dir.path().join("evil.exe");
+        std::fs::write(&other, b"x").unwrap();
+        assert!(!is_downloaded_installer(&other, dir.path()));
+        assert!(!is_downloaded_installer(&good, std::path::Path::new("/somewhere/else")));
+        assert!(!is_downloaded_installer(&dir.path().join("Siakap-Terminal-9-setup.exe"), dir.path()), "must exist");
+        let prog = dir.path().join("siakap-terminal");
+        std::fs::write(&prog, b"x").unwrap();
+        assert!(is_siakap_program(&prog));
+        assert!(!is_siakap_program(&other));
+        assert!(!is_siakap_program(std::path::Path::new("siakap-terminal")), "relative");
+        assert!(is_plain_version("0.10.0"));
+        assert!(!is_plain_version("0.10.0 & calc") && !is_plain_version("") && !is_plain_version("1..2"));
     }
 
     #[test]

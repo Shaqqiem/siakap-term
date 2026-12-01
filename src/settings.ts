@@ -16,6 +16,9 @@ import { searchEgg, versionClicked } from "./eggs";
 import { accentOf, appColours, setGlass } from "./skin";
 import { wallpaperChanged } from "./wallpaper";
 import { version as APP_VERSION } from "../package.json";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { UPDATE_ANIMATIONS, pickAnimation } from "./anim/index";
+import { previewAnimation } from "./anim/overlay";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -52,6 +55,8 @@ export class SettingsPanel {
   private saveTimer = 0;
   private status = h("span", { class: "save-status muted small" });
   private query = "";
+  /** Which collapsible lists are open (kept across redraws). */
+  private folds: Record<string, boolean> = {};
   private scrollTo = "";
   /** Settings before each change (newest last), for Undo. */
   private history: Settings[] = [];
@@ -187,6 +192,14 @@ export class SettingsPanel {
     return h("div", { class: "set-subhead set-group", "data-search": title.toLowerCase() }, title);
   }
 
+  /** A list that folds away; open or closed stays as the user left it. */
+  private fold(id: string, title: string, open: boolean, ...content: HTMLElement[]) {
+    const d = h("details", { class: "set-fold", "data-fold": id }, h("summary", { "data-search": title.toLowerCase() }, title), ...content) as HTMLDetailsElement;
+    d.open = this.folds[id] ?? open;
+    d.addEventListener("toggle", () => (this.folds[id] = d.open));
+    return d;
+  }
+
   private textSetting<K extends keyof Settings>(key: K, label: string, desc: string, placeholder = "") {
     const input = h("input", { value: String(this.s[key] ?? ""), spellcheck: "false", placeholder }) as HTMLInputElement;
     input.addEventListener("change", () => this.set({ [key]: input.value.trim() } as Partial<Settings>));
@@ -277,6 +290,9 @@ export class SettingsPanel {
         sec.classList.toggle("hidden", !visible);
         nav.querySelector<HTMLElement>(`[data-target="${sec.dataset.section}"]`)?.classList.toggle("dim", !visible);
         any ||= visible;
+      });
+      body.querySelectorAll<HTMLDetailsElement>("details.set-fold").forEach((d) => {
+        if (q && d.querySelector("[data-search]:not(summary):not(.hidden)")) d.open = true;
       });
       empty.textContent = searchEgg(q, accentOf(this.s)) ? "No setting by that name, but here's one swimming past." : "No setting matches your search.";
       empty.classList.toggle("hidden", any);
@@ -390,7 +406,7 @@ export class SettingsPanel {
 
     return [
       this.row("Theme", `Click a theme to use it. Right-click a theme to export it${s.customThemes.length ? ", or rename or delete your own" : ""}.`, h("span", { class: "muted small" }, cur.name)),
-      h("div", { class: "set-block" }, gallery),
+      this.fold("themes", `All themes (${all.length})`, true, h("div", { class: "set-block" }, gallery)),
       preview,
       this.row(
         "Import or export",
@@ -1054,6 +1070,35 @@ export class SettingsPanel {
       this.row("Version", "", h("span", { class: "mono", onclick: () => versionClicked(APP_VERSION) }, APP_VERSION)),
       this.row("Updates", "Asks GitHub for the newest release, only when you click. Siakap never checks on its own.", btn),
       h("div", { class: "set-block update-block", "data-search": "update check version download" }, result),
+      this.choice(
+        "updateAnimation",
+        "Update animation",
+        "Plays in a small window while an update installs, then the new Siakap opens. Random picks a different one each time.",
+        [["random", "Random each time"], ...UPDATE_ANIMATIONS.map((a): Opt => [a.id, a.name])],
+        (v) => v,
+        true,
+      ),
+      this.fold(
+        "animations",
+        `All update animations (${UPDATE_ANIMATIONS.length})`,
+        false,
+        ...UPDATE_ANIMATIONS.map((a) => {
+          const using = this.s.updateAnimation === a.id;
+          return this.row(
+            a.name,
+            a.blurb,
+            h(
+              "div",
+              { class: "inline" },
+              h("button", { type: "button", onclick: () => previewAnimation(a.id, { version: APP_VERSION }) }, icon("play", 14), " Preview"),
+              using
+                ? h("span", { class: "badge" }, "in use")
+                : h("button", { type: "button", onclick: () => this.set({ updateAnimation: a.id }, true) }, "Use"),
+            ),
+            { cls: "compact anim-row" },
+          );
+        }),
+      ),
       this.row(
         "Fonts",
         "The Doto dot-matrix font is built into Siakap under the SIL Open Font License.",
@@ -1130,7 +1175,9 @@ export class SettingsPanel {
     }
     status.textContent = "Starting the installer...";
     try {
-      await api.updateInstall();
+      await api.updateInstall(pickAnimation(this.s.updateAnimation ?? "random").id);
+      // Out of the way: the small update window takes over from here.
+      void getCurrentWindow().minimize().catch(() => undefined);
     } catch (e) {
       status.textContent = messageOf(e);
       status.classList.add("error");

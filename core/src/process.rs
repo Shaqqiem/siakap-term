@@ -109,6 +109,44 @@ pub fn which(name: &str) -> Option<std::path::PathBuf> {
     None
 }
 
+/// Wait (up to `timeout`) for another process to end. Used by the update
+/// helper, which may only start the installer once the old Siakap has closed.
+/// Returns true when it ended (or doesn't exist).
+pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+        // SAFETY: a handle we own, closed below; a null handle means the process is gone.
+        unsafe {
+            let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if h.is_null() {
+                return true;
+            }
+            let r = WaitForSingleObject(h, timeout.as_millis().min(u32::MAX as u128 - 1) as u32);
+            CloseHandle(h);
+            r == WAIT_OBJECT_0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let until = std::time::Instant::now() + timeout;
+        let path = format!("/proc/{pid}");
+        if !std::path::Path::new("/proc/self").exists() {
+            // No /proc (macOS): the caller only waits a moment.
+            std::thread::sleep(timeout.min(std::time::Duration::from_secs(1)));
+            return true;
+        }
+        while std::path::Path::new(&path).exists() {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::decode;
@@ -123,6 +161,18 @@ mod tests {
         let e = super::run_capture_timeout("/bin/sh", &["-c", "sleep 30"], Duration::from_millis(300)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn waits_for_a_process_to_end() {
+        use std::time::Duration;
+        let mut child = std::process::Command::new("/bin/sh").args(["-c", "sleep 0.3"]).spawn().unwrap();
+        let pid = child.id();
+        let reaper = std::thread::spawn(move || child.wait());
+        assert!(super::wait_for_exit(pid, Duration::from_secs(5)));
+        reaper.join().unwrap().unwrap();
+        assert!(super::wait_for_exit(u32::MAX - 7, Duration::from_millis(10)), "no such process");
     }
 
     #[test]

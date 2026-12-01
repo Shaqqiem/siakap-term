@@ -127,8 +127,10 @@ pane); Ctrl+C still goes to the terminal. The security-key button and *open with
 Windows-only.
 
 **Updating:** click **Check for updates** in Settings → About, then **Download and install**: Siakap downloads the
-new version, checks it against the release's checksum, and after a 3-second countdown closes, updates itself and opens
-again. (Or download the newer `setup.exe` from the Releases page and run it.) It installs over the old version without uninstalling it first, and your sessions, macros and
+new version, checks it against the release's checksum, and after a 3-second countdown closes. A small window then plays
+an animation (a siakap swimming, getting caught and the new window bursting out) while the update installs, and the new
+Siakap opens by itself. Pick your favourite of the 22 animations, or leave it on random, in **Settings → About →
+Update animation**. (Or download the newer `setup.exe` from the Releases page and run it.) It installs over the old version without uninstalling it first, and your sessions, macros and
 settings are kept. After an update, Siakap shows a short tour of what's new.
 
 > Installers up to 0.6.2 asked "Uninstall before installing?" when updating. If you see that, choose **Do not

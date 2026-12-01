@@ -402,6 +402,13 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.10.0",
+    title: "Updates you can watch",
+    text: "When you install an update, a small window now plays an animation while it installs, then the new Siakap opens. Pick your favourite of the 22 (or leave it on random) here, under Update animation, and preview them all.",
+    target: "#set-about",
+    before: () => openSettings("about"),
+  },
+  {
     since: "0.9.7",
     title: "Run macros straight away",
     text: "Imported macros show their whole command before they run. To skip that, use Settings > Macros > Run all without editing, or right-click a folder > Run these without editing. When importing your own file, tick This is my own file.",

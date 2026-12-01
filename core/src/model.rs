@@ -485,6 +485,9 @@ pub struct Settings {
     /// The Key button (move a key to WSL): "auto" (only with usbipd-win and
     /// WSL installed), "always" or "never".
     pub key_button: String,
+    /// The animation shown while an update installs: "random" or one of
+    /// `update::ANIMATIONS`.
+    pub update_animation: String,
     pub start_maximized: bool,
     // ---- connections
     /// SSH keep-alive interval in seconds (0 = off).
@@ -609,6 +612,7 @@ impl Default for Settings {
             system_notifications: true,
             touch_wsl: true,
             key_button: "auto".into(),
+            update_animation: "random".into(),
             start_maximized: false,
             ssh_keepalive_secs: 30,
             ssh_connect_timeout_secs: 20,
@@ -745,6 +749,9 @@ impl Settings {
         pick(&mut self.font_weight, &["300", "normal", "500", "bold"], "normal");
         pick(&mut self.cursor_inactive, &["outline", "block", "bar", "underline", "none"], "outline");
         pick(&mut self.new_tab_position, &["end", "next"], "end");
+        if self.update_animation != "random" && !crate::update::is_animation(&self.update_animation) {
+            self.update_animation = "random".into();
+        }
         self.word_separators = self.word_separators.chars().filter(|c| !c.is_control()).take(64).collect();
         self.font_family.retain(|c| !c.is_control() && !matches!(c, ';' | '{' | '}' | '<' | '>'));
         self.font_family.truncate(200);
@@ -1073,6 +1080,14 @@ mod tests {
         assert_eq!(s.startup_shell, "wsl:Debian");
         assert_eq!(Settings { startup_panes: 3, ..Default::default() }.sanitized().startup_panes, 1);
         assert_eq!(Settings { startup_panes: 4, ..Default::default() }.sanitized().startup_panes, 4);
+        assert_eq!(
+            Settings { update_animation: "storm".into(), ..Default::default() }.sanitized().update_animation,
+            "storm"
+        );
+        assert_eq!(
+            Settings { update_animation: "nope".into(), ..Default::default() }.sanitized().update_animation,
+            "random"
+        );
     }
 
     #[test]

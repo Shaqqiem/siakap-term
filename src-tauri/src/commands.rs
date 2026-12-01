@@ -1571,19 +1571,27 @@ pub async fn update_download(st: State<'_, AppState>, progress: Channel<serde_js
     Ok(shown)
 }
 
-/// Run the downloaded, verified installer (passive, then it starts Siakap
-/// again) and close Siakap so it can be replaced.
+/// Install the downloaded, verified update: a temporary copy of Siakap shows
+/// `anim` in a small window while the installer runs silently, then opens the
+/// new Siakap. This Siakap closes so it can be replaced.
 #[tauri::command]
-pub fn update_install(app: tauri::AppHandle, st: State<'_, AppState>) -> Res<()> {
+pub fn update_install(app: tauri::AppHandle, st: State<'_, AppState>, anim: String) -> Res<()> {
     st.ensure_unlocked()?;
-    let path = st
-        .update
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .1
-        .clone()
-        .ok_or_else(|| CoreError::invalid("Download the update first."))?;
-    siakap_core::update::run_installer(&path)?;
+    let (info, path) = {
+        let u = st.update.lock().unwrap_or_else(|e| e.into_inner());
+        (u.0.clone(), u.1.clone())
+    };
+    let path = path.ok_or_else(|| CoreError::invalid("Download the update first."))?;
+    let version = info.map(|i| i.latest).unwrap_or_default();
+    // Debug builds can try the whole flow anywhere (with a pretend install).
+    #[cfg(debug_assertions)]
+    let can = cfg!(windows) || std::env::var_os("SIAKAP_TEST_INSTALL_MS").is_some();
+    #[cfg(not(debug_assertions))]
+    let can = cfg!(windows);
+    if !can {
+        return Err(CoreError::invalid("Installing updates from the app is only available on Windows."));
+    }
+    crate::updater::spawn(&path, &anim, &version)?;
     st.lock_vault();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));

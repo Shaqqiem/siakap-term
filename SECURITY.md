@@ -157,9 +157,16 @@ checks before handing the address to the browser.
   files (`github.com/Shaqqiem/siakap-term/releases/download/...`); addresses come from GitHub's answer and are checked,
   never from the web view. The download is streamed to a new file in your temp folder, limited to 300 MB.
 - Its SHA-256 must match the `setup.exe` line in `SHA256SUMS.txt`. If not, the file is deleted and nothing runs.
-- Only that exact file is run (its path stays in the backend), with `/P /R`: the installer shows a progress window,
-  asks nothing, installs over the old version, and starts Siakap again. Siakap first asks before disconnecting open
-  sessions, locks the vault and closes.
+- Only that exact file is run (its path stays in the backend). Siakap first asks before disconnecting open sessions,
+  then copies its own program into the same temp folder and starts that copy as a small **update window**, passing it
+  the installer's path, the path of the installed Siakap, the animation to show and the new version number. Then
+  Siakap locks the vault and closes. The copy checks those arguments: the installer must be a `Siakap-Terminal-*-setup.exe`
+  in that temp folder, the program to open afterwards must be Siakap's own, and the rest must be a known animation
+  name and a plain version number. Otherwise it stops. It waits for the old Siakap to close, runs the installer
+  silently (`/S`, no installer window, no questions), then opens the installed Siakap and closes. It never opens the
+  vault, and its window can only ask how the install is going and open Siakap. It keeps its web view data in the temp
+  folder, apart from Siakap's own. If the installer fails, it says so and can open the old Siakap, which is still
+  there.
 
 What this does and doesn't protect against: HTTPS and the checksum catch a damaged or swapped download in transit.
 They don't protect against someone who controls this GitHub repository publishing a bad release, because the

@@ -5,6 +5,7 @@
 
 mod commands;
 mod state;
+mod updater;
 
 use std::time::Duration;
 
@@ -24,6 +25,12 @@ fn allowed_url(url: &tauri::Url) -> bool {
     }
 }
 
+/// Keeps every web view on the app's own bundled pages: no navigating to
+/// remote sites, ever (links in terminal output included).
+pub(crate) fn nav_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::<tauri::Wry>::new("siakap-nav-guard").on_navigation(|_, url| allowed_url(url)).build()
+}
+
 /// The last few internal crash messages (for "Report a problem"; memory only).
 pub static PANICS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 /// Where crash messages are kept: release builds stop on a panic, so a crash
@@ -40,6 +47,12 @@ pub fn earlier_crashes() -> Vec<String> {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Started by an update to show the animation while the installer runs.
+    if let Some(args) = updater::HelperArgs::from_env() {
+        updater::run(args, context);
+        return;
+    }
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
@@ -70,13 +83,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        // The web view may only show the app's own bundled pages: no
-        // navigating to remote sites, ever (links in terminal output included).
-        .plugin(
-            tauri::plugin::Builder::<tauri::Wry>::new("siakap-nav-guard")
-                .on_navigation(|_, url| allowed_url(url))
-                .build(),
-        )
+        .plugin(nav_guard())
         .on_window_event(|window, event| {
             // Files dropped onto the window are chosen by the user in the OS, so
             // they may be uploaded: grant them here, outside the web view's reach.
@@ -85,6 +92,17 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // The main window is made here, not from the config on its own, so
+            // the update helper (same program) can start without it.
+            let main = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or("no main window in the config")?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?.build()?;
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let crashes = dir.join("crashes.log");
@@ -236,7 +254,7 @@ pub fn run() {
             commands::debug_simulate_wake,
             commands::notify_test,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Siakap Terminal");
 }
 

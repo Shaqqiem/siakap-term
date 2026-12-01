@@ -174,6 +174,8 @@ export interface Settings {
   systemNotifications: boolean;
   touchWsl: boolean;
   keyButton: "auto" | "always" | "never";
+  /** "random" or an id from src/anim/ids.json. */
+  updateAnimation: string;
   startMaximized: boolean;
   sshKeepaliveSecs: number;
   sshConnectTimeoutSecs: number;
@@ -375,7 +377,7 @@ export const api = {
   updateCheck: () =>
     invoke<{ current: string; latest: string; newer: boolean; url: string; published: string; notes: string; installerUrl: string | null; installerSize: number }>("update_check"),
   updateDownload: (progress: Channel<{ done: number; total: number }>) => invoke<string>("update_download", { progress }),
-  updateInstall: () => invoke<void>("update_install"),
+  updateInstall: (anim: string) => invoke<void>("update_install", { anim }),
   openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
   wallpaperPick: (target: "app" | "term") => invoke<boolean>("wallpaper_pick", { target }),
   wallpaperGet: (target: "app" | "term") => invoke<string | null>("wallpaper_get", { target }),
