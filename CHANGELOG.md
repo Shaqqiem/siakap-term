@@ -21,6 +21,8 @@ from this file.
 ### Changed
 - The update animation is a surprise: each update plays a random one. The **Update animation** choice and the list
   of previews are gone from Settings → About.
+- Releases are Windows only from now on: the Mac disk image is no longer built automatically. To run Siakap on a Mac,
+  build it there with `npm run tauri build -- --target universal-apple-darwin` (see the README).
 
 ## [0.10.1] - 2026-12-01
 

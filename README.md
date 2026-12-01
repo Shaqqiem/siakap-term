@@ -111,9 +111,11 @@ It runs on Linux too (build it from source).
    **Run anyway**. The installer isn't code-signed yet, which is why Windows asks.
 4. Open **Siakap Terminal** from the Start menu.
 
-**On a Mac** (macOS 11 Big Sur or later, Apple silicon or Intel):
+**On a Mac** (macOS 11 Big Sur or later, Apple silicon or Intel): releases from 0.11.0 on are Windows only. Releases
+0.9.0 to 0.10.1 include a Mac disk image; for a newer version, build it yourself (see *Building* below), which gives
+you the same `.dmg`.
 
-1. Download **`Siakap.Terminal_<version>_universal.dmg`** from the same Assets list.
+1. Download **`Siakap.Terminal_<version>_universal.dmg`** from the Assets list of one of those releases.
 2. Open it and drag **Siakap Terminal** into **Applications**.
 3. The first time, right-click (or Control-click) Siakap Terminal in Applications and choose **Open**, then **Open**
    again. The app is signed for your Mac but not notarised by Apple, so a plain double-click is refused the first
@@ -323,9 +325,11 @@ $env:SIAKAP_TEST_SSH = "user:password@127.0.0.1:22"
 cargo test -p siakap-core --test ssh_live
 ```
 
-CI runs the tests on `windows-latest` and `macos-latest`, and builds the Windows installers and the Mac disk image on every push (see
+CI runs the tests on `windows-latest` and builds the Windows installers on every push (see
 [`.github/workflows/build.yml`](.github/workflows/build.yml)). The first time a new version number reaches `main`,
-CI also publishes a release for it with the installers, the `.dmg` and one `SHA256SUMS.txt` covering all of them. To ship an update, bump `version` in
+CI also publishes a release for it with the installers and a `SHA256SUMS.txt`. The Mac app isn't built by CI any more
+(GitHub's Mac machines are often busy, and on a private repository they use ten times the minutes); build it on a Mac
+as above when you need it. To ship an update, bump `version` in
 `src-tauri/tauri.conf.json` and `package.json`, then push to `main`.
 
 ## Project layout

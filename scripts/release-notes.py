@@ -23,12 +23,18 @@ setup = f"Siakap.Terminal_{version}_x64-setup.exe"
 msi = f"Siakap.Terminal_{version}_x64_en-US.msi"
 out = [body, "", "### Install or update", "", "| | |", "| --- | --- |"]
 # In-app updating exists from 0.7.1, so it can deliver 0.7.2 and later.
-if tuple(int(x) for x in version.split(".")[:3]) >= (0, 7, 2):
+v3 = tuple(int(x) for x in version.split(".")[:3])
+if v3 >= (0, 10, 2):
+    out.append("| **Already on 0.10.1 or later** | Settings → About → **Update access** (your GitHub token, once), then **Check for updates** → **Download and install**. Siakap updates itself and opens again. |")
+    out.append("| **On 0.10.0 or older** | Siakap's releases are private now, so older versions can't find this one: download the setup.exe below (logged in to GitHub) and run it once. |")
+elif v3 >= (0, 7, 2):
     out.append("| **Already on 0.7.1 or later** | Settings → About → **Check for updates** → **Download and install**. Siakap updates itself and opens again. |")
 out.append(f"| **New install, or an older version** | Download **{setup}** below and run it. No admin rights needed; your sessions and settings are kept. |")
 out.append(f"| **IT-managed install** | `{msi}` |")
-if tuple(int(x) for x in version.split(".")[:3]) >= (0, 9, 0):
-    dmg = f"Siakap.Terminal_{version}_universal.dmg"
+sums_text = open(sums_path, encoding="utf-8").read() if sums_path else ""
+dmg = f"Siakap.Terminal_{version}_universal.dmg"
+# The Mac row only when this release has a .dmg (a busy Mac build can be left out).
+if v3 >= (0, 9, 0) and (not sums_text or dmg in sums_text):
     out.append(f"| **Mac (Apple silicon or Intel, macOS 11+)** | Download **{dmg}**, open it and drag Siakap Terminal into Applications. The first time, right-click the app and choose **Open** (it isn't notarised by Apple). |")
 if sums_path:
     sums = open(sums_path, encoding="utf-8").read().strip()
