@@ -121,6 +121,7 @@ pub fn run() {
                 // Wall-clock time jumps forward while the computer sleeps: that's how a
                 // wake-up is noticed (the loop itself only sleeps 2 s).
                 let mut last_tick = std::time::SystemTime::now();
+                let mut last_presence = None;
                 loop {
                     let now = std::time::SystemTime::now();
                     if now.duration_since(last_tick).is_ok_and(|d| d > Duration::from_secs(30)) {
@@ -133,7 +134,16 @@ pub fn run() {
                     }
                     last_tick = now;
                     let st = handle.state::<state::AppState>();
-                    let events = st.key_watch.lock().unwrap_or_else(|e| e.into_inner()).poll();
+                    let (events, presence) = {
+                        let mut w = st.key_watch.lock().unwrap_or_else(|e| e.into_inner());
+                        let ev = w.poll();
+                        (ev, w.presence())
+                    };
+                    // The Key button's colour follows this, whatever the notice settings.
+                    if presence != last_presence {
+                        last_presence = presence;
+                        let _ = handle.emit("security-key-presence", presence);
+                    }
                     if !events.is_empty() {
                         if let Some((true, system)) = commands::notice_settings(&st) {
                             for ev in events {
@@ -251,6 +261,7 @@ pub fn run() {
             commands::security_key_action,
             commands::security_key_wsl_check,
             commands::security_key_available,
+            commands::security_key_presence,
             commands::security_key_reattach,
             #[cfg(debug_assertions)]
             commands::debug_simulate_wake,

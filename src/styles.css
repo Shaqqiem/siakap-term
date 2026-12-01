@@ -662,3 +662,11 @@ kbd.key-record { display: inline-block; min-width: 160px; padding: 8px 14px; fon
 .macro-warning.danger .icon { color: #ff7a7e; flex: none; }
 button.danger.armed { animation: warn-armed .9s ease-in-out infinite alternate; }
 @keyframes warn-armed { from { box-shadow: 0 0 0 0 color-mix(in srgb, #e5484d 60%, transparent); } to { box-shadow: 0 0 0 4px color-mix(in srgb, #e5484d 25%, transparent); } }
+
+/* ---- Key button: green = a key is connected, amber = none found, grey = not available here */
+#btn-security-key[data-key-state="on"] svg { color: var(--ok); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--ok) 75%, transparent)) drop-shadow(0 0 9px color-mix(in srgb, var(--ok) 40%, transparent)); }
+#btn-security-key[data-key-state="off"] svg { color: var(--warn); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--warn) 70%, transparent)) drop-shadow(0 0 9px color-mix(in srgb, var(--warn) 35%, transparent)); animation: key-amber 2.4s ease-in-out infinite; }
+#btn-security-key[data-key-state="na"] svg { color: var(--muted); opacity: .45; filter: grayscale(1); }
+#btn-security-key[data-key-state="na"] span { opacity: .6; }
+@keyframes key-amber { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
+:root[data-anim="off"] #btn-security-key[data-key-state="off"] svg { animation: none; }

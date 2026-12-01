@@ -1603,6 +1603,13 @@ pub fn update_install(app: tauri::AppHandle, st: State<'_, AppState>, anim: Stri
     Ok(())
 }
 
+/// Is a security key connected (for the Key button's colour)? None until the
+/// watcher has had its first look.
+#[tauri::command]
+pub fn security_key_presence(st: State<'_, AppState>) -> Option<siakap_core::keywatch::Presence> {
+    st.key_watch.lock().unwrap_or_else(|e| e.into_inner()).presence()
+}
+
 /// Is a GitHub access token saved for updates? Only its last four characters
 /// are ever shown.
 #[tauri::command]

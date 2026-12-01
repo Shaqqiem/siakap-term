@@ -84,6 +84,11 @@ export interface SessionsView {
   folders: string[];
   macroFolders: string[];
 }
+export interface KeyPresence {
+  connected: boolean;
+  /** One of them is attached to WSL. */
+  attached: boolean;
+}
 export interface Macro {
   id: string;
   name: string;
@@ -397,6 +402,8 @@ export const api = {
   fontsList: () => invoke<{ name: string; monospace: boolean }[]>("fonts_list"),
   securityKeyState: () => invoke<KeyDevice[]>("security_key_state"),
   securityKeyAvailable: () => invoke<KeyAvailability>("security_key_available"),
+  /** Is a security key connected (null until the first look)? */
+  securityKeyPresence: () => invoke<KeyPresence | null>("security_key_presence"),
   securityKeyWslCheck: () => invoke<WslCheck>("security_key_wsl_check"),
   securityKeyReattach: (d: KeyDevice) =>
     invoke<KeyOutcome>("security_key_reattach", { device: { busId: d.busId, instanceId: d.instanceId, persistedGuid: d.persistedGuid } }),

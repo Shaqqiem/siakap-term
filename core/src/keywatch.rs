@@ -24,6 +24,15 @@ pub struct Key {
     pub bus: Option<String>,
 }
 
+/// Whether a security key is around, for the Key button's colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Presence {
+    pub connected: bool,
+    /// One of them is attached to WSL.
+    pub attached: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum KeyEvent {
@@ -245,6 +254,14 @@ impl Watcher {
         Self { sysfs: root.into(), ..Self::new() }
     }
 
+    /// Is a key connected now (and is one attached to WSL)? None before the first look.
+    pub fn presence(&self) -> Option<Presence> {
+        self.last.as_ref().map(|keys| Presence {
+            connected: !keys.is_empty(),
+            attached: keys.iter().any(|k| k.attached == Some(true)),
+        })
+    }
+
     /// Ask usbipd on the next poll (e.g. right after Siakap attached a key).
     pub fn refresh_soon(&mut self) {
         self.usbipd_read = None;
@@ -347,6 +364,19 @@ mod tests {
 
     fn key(id: &str, attached: Option<bool>) -> Key {
         Key { id: id.into(), name: format!("key {id}"), attached, bus: Some("1-3".into()) }
+    }
+
+    #[test]
+    fn presence_follows_the_last_look() {
+        let mut w = Watcher::new();
+        assert_eq!(w.presence(), None, "nothing known before the first look");
+        let k = |attached| Key { id: "a".into(), name: "key".into(), attached, bus: None };
+        w.last = Some(vec![]);
+        assert_eq!(w.presence(), Some(Presence { connected: false, attached: false }));
+        w.last = Some(vec![k(Some(false))]);
+        assert_eq!(w.presence(), Some(Presence { connected: true, attached: false }));
+        w.last = Some(vec![k(Some(true))]);
+        assert_eq!(w.presence(), Some(Presence { connected: true, attached: true }));
     }
 
     #[test]

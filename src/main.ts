@@ -5,7 +5,7 @@ import { actionFor, setCustomKeys } from "./keys";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, messageOf, type KeyAvailability, type KeyDevice, type Settings, type WslCheck } from "./api";
+import { api, messageOf, type KeyAvailability, type KeyDevice, type KeyPresence, type Settings, type WslCheck } from "./api";
 import { hydrateIcons, iconPackFor, iconVariant } from "./icons";
 import { installDiag } from "./diag";
 import { installEggs } from "./eggs";
@@ -33,14 +33,35 @@ document.documentElement.dataset.os = isMac ? "mac" : isWindows ? "windows" : "l
 // Hidden until checked.
 $("btn-security-key").classList.add("hidden");
 let keyAvail: KeyAvailability | null = null;
+let keyPresence: KeyPresence | null = null;
 function updateKeyButton() {
-  $("btn-security-key").classList.toggle("hidden", !keyButtonVisible(isWindows, tabs.settings?.keyButton, keyAvail));
+  const btn = $("btn-security-key");
+  btn.classList.toggle("hidden", !keyButtonVisible(isWindows, tabs.settings?.keyButton, keyAvail));
+  // Its glow: green = a key is connected, amber = none found, grey = can't be used here.
+  const usable = isWindows && !!keyAvail?.usbipd && !!keyAvail?.wsl;
+  const state = !usable ? "na" : !keyPresence ? "" : keyPresence.connected ? "on" : "off";
+  btn.dataset.keyState = state;
+  btn.title =
+    state === "na"
+      ? "Security key: not available here (needs usbipd-win and WSL)"
+      : state === "on"
+        ? `Security key: connected${keyPresence?.attached ? ", attached to WSL" : ""}. Click to move it between Windows and WSL.`
+        : state === "off"
+          ? "Security key: not detected. Plug it in."
+          : "Move your security key between Windows and WSL (usbipd)";
 }
 async function refreshKeyAvailability() {
-  if (isWindows) keyAvail = await api.securityKeyAvailable().catch(() => null);
+  if (isWindows) {
+    keyAvail = await api.securityKeyAvailable().catch(() => null);
+    keyPresence = (await api.securityKeyPresence().catch(() => null)) ?? keyPresence;
+  }
   settingsPanel.keyAvailability = keyAvail;
   updateKeyButton();
 }
+void listen<KeyPresence | null>("security-key-presence", (e) => {
+  keyPresence = e.payload;
+  updateKeyButton();
+});
 
 // Note unexpected errors for "Report a problem" (kept in memory only).
 let lastCrashNotice = 0;
