@@ -404,6 +404,13 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.11.1",
+    title: "Ctrl+C, Ctrl+V and macro warnings",
+    text: "Ctrl+C copies when text is selected (otherwise it still stops the program) and Ctrl+V pastes. A macro can now carry your own warning, like \"This command is destructive\": edit the macro and fill in Warning before it runs.",
+    target: "#panel-macros",
+    before: () => showPanel("macros"),
+  },
+  {
     since: "0.11.0",
     title: "Zoom and your own shortcuts",
     text: "Zoom a terminal with Ctrl and + or -, or Ctrl and the mouse wheel (Ctrl+0 resets it). Every shortcut can now be changed here: click Change and press the keys you want.",

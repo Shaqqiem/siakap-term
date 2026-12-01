@@ -3,7 +3,7 @@
 //!
 //! ```json
 //! { "format": "tabby-personal-sidebar", "version": 1,
-//!   "macros":  [{ "id", "name", "script", "folder", "editBeforeRun", "parameterDefaults" }],
+//!   "macros":  [{ "id", "name", "script", "folder", "editBeforeRun", "parameterDefaults", "warning", "warningLevel" }],
 //!   "folders": ["ncp/nv"],
 //!   "sessions": [ <Tabby profiles: ssh / local / serial> ],
 //!   "groups":   [{ "id", "name" }],
@@ -45,7 +45,8 @@ pub fn export(d: &VaultData, scope: Scope) -> Value {
         .iter()
         .map(|m| {
             json!({ "id": m.id, "name": m.name, "script": m.script, "folder": m.folder,
-                    "editBeforeRun": m.edit_before_run, "parameterDefaults": m.parameter_defaults })
+                    "editBeforeRun": m.edit_before_run, "parameterDefaults": m.parameter_defaults,
+                    "warning": m.warning, "warningLevel": m.warning_level })
         })
         .collect();
     let mut folders: Vec<String> = d.macro_folders.clone();
@@ -173,6 +174,10 @@ struct RawMacro {
     parameter_defaults: Option<BTreeMap<String, String>>,
     #[serde(default, rename = "editBeforeRun")]
     edit_before_run: Option<bool>,
+    #[serde(default)]
+    warning: Option<String>,
+    #[serde(default, rename = "warningLevel")]
+    warning_level: Option<String>,
 }
 
 /// Merge a backup into `d`. Macros that duplicate an existing one (same
@@ -268,6 +273,8 @@ pub fn import_with(json_text: &str, d: &mut VaultData, trust_review: bool) -> Re
         if !folder.is_empty() && !d.macro_folders.contains(&folder) {
             d.macro_folders.push(folder.clone());
         }
+        let warning =
+            crate::model::clean_warning(m.warning.as_deref().unwrap_or(""), m.warning_level.as_deref().unwrap_or(""));
         d.macros.push(Macro {
             id: new_id(),
             name,
@@ -277,6 +284,9 @@ pub fn import_with(json_text: &str, d: &mut VaultData, trust_review: bool) -> Re
             // does, unless the user said the file is their own.
             edit_before_run: if trust_review { m.edit_before_run.unwrap_or(true) } else { true },
             parameter_defaults: m.parameter_defaults.unwrap_or_default(),
+            // Warnings always come across: they only ever make a run safer.
+            warning: warning.0,
+            warning_level: warning.1,
         });
         rep.macros += 1;
     }
@@ -531,6 +541,22 @@ mod tests {
         let mut d3 = VaultData::default();
         super::import_with(own, &mut d3, false).unwrap();
         assert!(d3.macros.iter().all(|m| m.edit_before_run), "not trusted: all reviewed");
+        // Warnings are kept on export and import.
+        let mut w = VaultData::default();
+        w.macros.push(Macro {
+            name: "Reboot".into(),
+            script: "reload".into(),
+            warning: "Reboots the switch.".into(),
+            warning_level: "danger".into(),
+            ..Default::default()
+        });
+        let text = export(&w, Scope::Macros).to_string();
+        let mut w2 = VaultData::default();
+        import(&text, &mut w2).unwrap();
+        assert_eq!(
+            (w2.macros[0].warning.as_str(), w2.macros[0].warning_level.as_str()),
+            ("Reboots the switch.", "danger")
+        );
         assert_eq!(m.parameter_defaults["Switch port"], "Gi1/0/1");
         assert!(d.macro_folders.contains(&"ncp/core".to_string()));
 

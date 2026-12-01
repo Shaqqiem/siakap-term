@@ -230,6 +230,7 @@ export class MacroPanel {
       ),
       inputNames(m.script).length ? h("span", { class: "badge", title: `Asks for: ${inputNames(m.script).join(", ")}` }, "input") : null,
       m.editBeforeRun ? h("span", { class: "badge", title: "You can edit the commands before each run" }, "review") : null,
+      m.warning ? h("span", { class: `badge warn ${m.warningLevel === "danger" ? "danger" : "caution"}`, title: `Warns before running: ${m.warning}` }, m.warningLevel === "danger" ? "danger" : "caution") : null,
       h(
         "span",
         { class: "row-actions" },
@@ -310,6 +311,15 @@ export class MacroPanel {
     script.value = m.script;
     const inputName = h("input", { "data-f": "input-name", spellcheck: "false", placeholder: "e.g. Switch port" });
     const review = h("input", { type: "checkbox", checked: m.editBeforeRun });
+    const warnText = h("input", { "data-f": "macro-warning", value: m.warning ?? "", maxlength: 300, spellcheck: "true", placeholder: "e.g. This command is destructive: it reboots the switch." }) as HTMLInputElement;
+    const warnLevel = select(
+      [
+        ["caution", "Caution: confirm with a click"],
+        ["danger", "Danger: type the macro's name to run it"],
+      ],
+      m.warningLevel === "danger" ? "danger" : "caution",
+    );
+    warnLevel.dataset.f = "macro-warning-level";
     const info = h("div", { class: "muted small" });
     const plan = h("div", { class: "plan" });
     const err = h("div", { class: "error" });
@@ -360,7 +370,7 @@ export class MacroPanel {
         const save = async () => {
           if (!name.value.trim() || !script.value.trim()) return void (err.textContent = "Enter a name and at least one command.");
           try {
-            await api.macroSave({ ...m, name: name.value, folder: folderIn.value, script: script.value, editBeforeRun: review.checked });
+            await api.macroSave({ ...m, name: name.value, folder: folderIn.value, script: script.value, editBeforeRun: review.checked, warning: warnText.value.trim(), warningLevel: warnLevel.value });
             close();
             toast("Macro saved.", "ok", 2000);
             await this.sb.reload();
@@ -392,6 +402,13 @@ export class MacroPanel {
             ),
             h("label", { class: "check" }, review, " Edit the whole command before run"),
             h("small", { class: "muted" }, "Named inputs always prompt before running. This also lets you change the commands for one run."),
+            h(
+              "label",
+              { class: "field" },
+              h("span", {}, "Warning before it runs (optional)"),
+              h("div", { class: "warn-edit" }, warnText, warnLevel),
+              h("small", { class: "muted" }, "Your own words, shown every time before this macro runs; nothing is sent until you confirm. Leave it empty for no warning."),
+            ),
             h(
               "details",
               { class: "advanced" },

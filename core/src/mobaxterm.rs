@@ -274,7 +274,7 @@ fn import_macro(
         script,
         // Imported macros are reviewed before their first run.
         edit_before_run: true,
-        parameter_defaults: Default::default(),
+        ..Default::default()
     });
     rep.macros += 1;
 }

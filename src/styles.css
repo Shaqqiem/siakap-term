@@ -649,3 +649,14 @@ details.set-fold:not([open]) > :not(summary) { display: none; }
 
 .key-ctl { flex-wrap: wrap; justify-content: flex-end; }
 kbd.key-record { display: inline-block; min-width: 160px; padding: 8px 14px; font-size: 15px; text-align: center; }
+
+/* ---- macro warnings */
+.badge.warn.caution { background: color-mix(in srgb, #e2b340 22%, transparent); color: #e8c15a; border-color: color-mix(in srgb, #e2b340 45%, transparent); }
+.badge.warn.danger { background: color-mix(in srgb, #e5484d 22%, transparent); color: #ff7a7e; border-color: color-mix(in srgb, #e5484d 50%, transparent); }
+.warn-edit { display: flex; gap: 8px; }
+.warn-edit input { flex: 1; min-width: 0; }
+.macro-warning { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+.macro-warning.caution { background: color-mix(in srgb, #e2b340 16%, transparent); border: 1px solid color-mix(in srgb, #e2b340 45%, transparent); }
+.macro-warning.danger { background: color-mix(in srgb, #e5484d 16%, transparent); border: 1px solid color-mix(in srgb, #e5484d 50%, transparent); }
+.macro-warning.caution .icon { color: #e8c15a; flex: none; }
+.macro-warning.danger .icon { color: #ff7a7e; flex: none; }

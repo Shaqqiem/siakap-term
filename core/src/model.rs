@@ -213,6 +213,22 @@ pub struct Macro {
     pub edit_before_run: bool,
     /// Example values remembered by "Make input" (shown as hints).
     pub parameter_defaults: BTreeMap<String, String>,
+    /// The user's own warning, shown (and confirmed) before every run, e.g.
+    /// "This reboots the switch." Empty = none.
+    pub warning: String,
+    /// "caution" (confirm with a click) or "danger" (type the macro's name).
+    pub warning_level: String,
+}
+
+/// Tidy a macro's warning: at most 300 characters, no control characters,
+/// and a known level ("caution" when unset).
+pub fn clean_warning(text: &str, level: &str) -> (String, String) {
+    let t: String = text.chars().filter(|c| !c.is_control()).take(300).collect::<String>().trim().to_string();
+    if t.is_empty() {
+        return (String::new(), String::new());
+    }
+    let l = if level == "danger" { "danger" } else { "caution" };
+    (t, l.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1098,6 +1114,9 @@ mod tests {
         assert_eq!(s.default_shell, "");
         assert_eq!(s.startup_shell, "wsl:Debian");
         assert_eq!(Settings { startup_panes: 3, ..Default::default() }.sanitized().startup_panes, 1);
+        assert_eq!(clean_warning("  Careful\u{7}!  ", "loud"), ("Careful!".into(), "caution".into()));
+        assert_eq!(clean_warning("   ", "danger"), (String::new(), String::new()));
+        assert_eq!(clean_warning(&"x".repeat(400), "danger").0.len(), 300);
         assert_eq!(Settings { startup_panes: 4, ..Default::default() }.sanitized().startup_panes, 4);
         let mut kb = BTreeMap::new();
         kb.insert("newTab".to_string(), "Alt+T".to_string());

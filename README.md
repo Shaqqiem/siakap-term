@@ -49,7 +49,8 @@ It runs on Linux too (build it from source).
   whole word and regular expression options.
 - **Macros (Siakap compatible).** A macro types a list of commands into the terminal you clicked last. Highlight a
   value and click *Make input* to be asked for it on every run (`{{Switch port}}`), with a live preview and a paste
-  button. Optionally edit the whole command before a run without changing the saved macro. Organise them in folders
+  button. Optionally edit the whole command before a run without changing the saved macro, or give a macro your own
+  warning (*"This command is destructive"*) that must be confirmed, with a click or by typing its name, before every run. Organise them in folders
   with drag and drop, duplicate, rename, search across folders (and inside commands), and import or export Siakap
   backups, including the ones made by the Siakap Tabby plugin.
 - **Startup commands.** A saved session can type commands once its prompt is ready, optionally in a start folder.
@@ -182,7 +183,7 @@ master password**.
 | Switch tabs | `Ctrl+Tab` and `Ctrl+Shift+Tab` |
 | Zoom | `Ctrl` and `+` / `-`, or `Ctrl` and the mouse wheel, zoom the terminal you're in; `Ctrl+0` resets it |
 | Shortcuts | Every keyboard shortcut can be changed (or turned off) in Settings → Keyboard shortcuts |
-| Copy and paste | Right-click pastes; with text selected, right-click copies it. Shift+right-click for the menu. Also `Ctrl+Shift+C` and `Ctrl+Shift+V`. Both are in *Settings → Mouse and clipboard* |
+| Copy and paste | Right-click pastes; with text selected, right-click copies it. Shift+right-click for the menu. Also `Ctrl+C` (copies when text is selected; otherwise it still stops the program) and `Ctrl+V`, or `Ctrl+Shift+C` and `Ctrl+Shift+V`. Mouse options are in *Settings → Mouse and clipboard*, keys in *Settings → Keyboard shortcuts* |
 | Organise sessions | The folder button makes a folder; drag sessions onto it. Right-click a session or folder for more. Click a folder to collapse it |
 | Save what's on screen | Right-click a tab, or Shift+right-click in the terminal → *Save output to file...* (scrollback included, as plain text) |
 | Log a session | Same menus → *Log to file...*; a red REC badge shows while it records. *Settings → Session logs* can log every terminal automatically into a folder you choose |

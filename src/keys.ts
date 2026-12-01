@@ -37,8 +37,10 @@ export const ACTIONS: Action[] = [
   { id: "closePane", label: "Close the focused pane", keys: ["Ctrl+Shift+W"] },
   { id: "nextTab", label: "Next tab", keys: ["Ctrl+Tab"] },
   { id: "prevTab", label: "Previous tab", keys: ["Ctrl+Shift+Tab"] },
-  { id: "copy", label: "Copy the selection", keys: ["Ctrl+Shift+C"], terminal: true },
-  { id: "paste", label: "Paste", keys: ["Ctrl+Shift+V"], terminal: true },
+  // Ctrl+C only copies when text is selected; otherwise it still reaches the
+  // terminal (stopping the running program). See Tabs.keyHandler.
+  { id: "copy", label: "Copy the selection", keys: ["Ctrl+C", "Ctrl+Shift+C"], terminal: true },
+  { id: "paste", label: "Paste", keys: ["Ctrl+V", "Ctrl+Shift+V"], terminal: true },
   { id: "find", label: "Find in the terminal", keys: ["Ctrl+Shift+F"], terminal: true },
   { id: "sendBreak", label: "Send a break (serial consoles)", keys: ["Ctrl+Shift+B"], terminal: true },
   { id: "zoomIn", label: "Zoom the terminal in", keys: ["Ctrl+=", "Ctrl+Shift+=", "Ctrl+Num+"], terminal: true },

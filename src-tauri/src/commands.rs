@@ -437,6 +437,7 @@ pub fn macro_save(st: State<'_, AppState>, mut m: Macro) -> Res<String> {
         return Err(CoreError::invalid("Macros are limited to 256 KiB."));
     }
     macros::check(&m.script)?;
+    (m.warning, m.warning_level) = siakap_core::model::clean_warning(&m.warning, &m.warning_level);
     // Keep only defaults for inputs the script still uses.
     let names = macros::input_names(&m.script);
     m.parameter_defaults.retain(|k, v| names.contains(k) && v.len() <= 1024 && !v.chars().any(char::is_control));

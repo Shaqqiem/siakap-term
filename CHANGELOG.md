@@ -4,6 +4,20 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.11.1] - 2026-12-01
+
+**Ctrl+C / Ctrl+V and macro warnings.**
+
+### New
+- **Ctrl+C copies and Ctrl+V pastes** in the terminal, as in Windows Terminal. Ctrl+C only copies when text is
+  selected (and then clears the selection); with nothing selected it still stops the running program. Ctrl+Shift+C
+  and Ctrl+Shift+V work as before. Change or turn them off in Settings → Keyboard shortcuts.
+- **Macro warnings.** In a macro's editor, **Warning before it runs** takes your own words, for example *This
+  command is destructive: it reboots the switch.* The warning shows every time before the macro runs, with the
+  terminal it will type into, and nothing is sent until you confirm. **Caution** asks for a click; **Danger** asks
+  you to type the macro's name. Macros with a warning get a *caution* or *danger* badge in the list, and warnings
+  are kept in backups.
+
 ## [0.11.0] - 2026-12-01
 
 **Zoom, your own shortcuts, and a fishing splash.**
@@ -619,6 +633,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.11.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.9...v0.10.0

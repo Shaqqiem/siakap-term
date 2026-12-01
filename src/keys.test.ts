@@ -23,6 +23,9 @@ test("combos are checked", () => {
 
 test("defaults, custom keys and turning one off", () => {
   setCustomKeys({});
+  assert.equal(actionFor(ev("KeyC", { ctrl: true }), "terminal"), "copy", "Ctrl+C copies (when text is selected)");
+  assert.equal(actionFor(ev("KeyV", { ctrl: true }), "terminal"), "paste");
+  assert.equal(actionFor(ev("KeyC", { ctrl: true, shift: true }), "terminal"), "copy");
   assert.equal(actionFor(ev("KeyT", { ctrl: true, shift: true })), "newTab");
   assert.equal(actionFor(ev("Minus", { ctrl: true })), "zoomOut");
   assert.equal(actionFor(ev("Equal", { ctrl: true, shift: true })), "zoomIn", "Ctrl and + on most keyboards");

@@ -589,7 +589,14 @@ export class TabManager {
     if (e.key === "Enter" && !e.repeat && pane.status === "connected") play("enter");
     const act = actionFor(e, "terminal");
     if (act === "copy") {
-      if (pane.term.hasSelection()) api.clipboardWrite(this.copyText(pane.term.getSelection())).catch(() => {});
+      // A copy key without Shift (Ctrl+C) with nothing selected stays the
+      // terminal's own: it stops the running program.
+      if (!pane.term.hasSelection() && !e.shiftKey && !e.metaKey) return true;
+      if (pane.term.hasSelection()) {
+        api.clipboardWrite(this.copyText(pane.term.getSelection())).catch(() => {});
+        // Like Windows Terminal: the next Ctrl+C stops the program again.
+        if (!e.shiftKey) pane.term.clearSelection();
+      }
       e.preventDefault();
       return false;
     }

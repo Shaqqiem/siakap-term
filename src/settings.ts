@@ -1047,7 +1047,7 @@ export class SettingsPanel {
     });
     const fixed = FIXED_SHORTCUTS.map(([k, what]) => h("div", { class: "set-row compact", "data-search": `${k} ${what}`.toLowerCase() }, h("div", { class: "set-text" }, h("div", { class: "set-label" }, what)), h("div", { class: "set-control" }, h("kbd", {}, k))));
     return [
-      h("p", { class: "muted small set-block" }, "Click Change and press the keys you want. Shortcuts need Ctrl, Alt or ⌘, or a function key. On a Mac, ⌘ and a letter also works wherever Ctrl+Shift and that letter is set."),
+      h("p", { class: "muted small set-block" }, "Click Change and press the keys you want. Shortcuts need Ctrl, Alt or ⌘, or a function key. On a Mac, ⌘ and a letter also works wherever Ctrl+Shift and that letter is set. Ctrl+C copies only when text is selected; with nothing selected it still stops the running program."),
       ...rows,
       Object.keys(kb).length
         ? this.row("All shortcuts", "", h("button", { type: "button", "data-f": "keys-reset-all", onclick: () => this.set({ keybindings: {} }, true) }, "Reset all"))
@@ -1094,7 +1094,7 @@ export class SettingsPanel {
           combo = c;
           shown.textContent = comboLabel(c);
           const other = usedBy(c, id);
-          const steals = stealsFromTerminal(c);
+          const steals = id === "copy" && !c.includes("Shift") ? null : stealsFromTerminal(c);
           note.textContent = [other ? `${other.label} uses it now; saving moves it here.` : "", steals ? `The terminal won't get ${comboLabel(c)} any more (it's used for ${steals}).` : ""].filter(Boolean).join(" ") || "Free to use.";
           save.disabled = false;
         };

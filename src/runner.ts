@@ -15,7 +15,28 @@ import { $, h, modal, toast } from "./ui";
 
 class Aborted extends Error {}
 
-export type RunnableMacro = Pick<Macro, "name" | "script"> & Partial<Pick<Macro, "editBeforeRun" | "parameterDefaults">>;
+/** A warning triangle (static markup; the icon packs have no warning sign). */
+function warnIcon(): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  svg.setAttribute("class", "icon warn-icon");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const d of ["M12 3 2 20h20z", "M12 10v4", "M12 17h.01"]) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+export type RunnableMacro = Pick<Macro, "name" | "script"> & Partial<Pick<Macro, "editBeforeRun" | "parameterDefaults" | "warning" | "warningLevel">>;
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -73,6 +94,36 @@ export class MacroRunner {
     this.current?.ctl.abort(reason);
   }
 
+  /** The macro's warning: "caution" asks for a click, "danger" for its name to be typed. */
+  private confirmWarning(m: RunnableMacro, pane: Pane): Promise<boolean> {
+    const danger = m.warningLevel === "danger";
+    return modal<boolean>(
+      `${danger ? "Danger" : "Careful"}: ${m.name}`,
+      (close) => {
+        const run = h("button", { class: "danger", "data-f": "warn-run", onclick: () => close(true) }, "Run anyway") as HTMLButtonElement;
+        const typed = h("input", { "data-f": "warn-type", spellcheck: "false", autocomplete: "off", placeholder: m.name }) as HTMLInputElement;
+        const matches = () => typed.value.trim().toLowerCase() === m.name.trim().toLowerCase();
+        if (danger) {
+          run.disabled = true;
+          typed.addEventListener("input", () => (run.disabled = !matches()));
+          typed.addEventListener("keydown", (e) => e.key === "Enter" && matches() && close(true));
+        }
+        return {
+          body: h(
+            "div",
+            { class: "form" },
+            h("div", { class: `macro-warning ${danger ? "danger" : "caution"}` }, warnIcon(), h("span", {}, m.warning ?? "")),
+            h("p", { class: "muted small" }, `It will type into: ${pane.title}`),
+            danger ? h("label", { class: "field" }, h("span", {}, `Type the macro's name (${m.name}) to run it`), typed) : null,
+          ),
+          actions: [h("button", { "data-f": "warn-cancel", onclick: () => close(false) }, "Cancel"), run],
+          focus: danger ? typed : undefined,
+        };
+      },
+      { danger, dismissValue: false },
+    );
+  }
+
   /** Run a macro. `target` pins the pane (startup commands); otherwise the focused pane is used. */
   async run(m: RunnableMacro, target?: Pane, opts: { approved?: boolean; quiet?: boolean } = {}): Promise<boolean> {
     if (this.current) {
@@ -88,6 +139,11 @@ export class MacroRunner {
       check(m.script);
     } catch (e) {
       toast(e instanceof MacroError ? e.message : String(e), "error");
+      return false;
+    }
+    // The macro's own warning: always confirmed, even for startup commands.
+    if (m.warning?.trim() && !(await this.confirmWarning(m, pane))) {
+      toast("Run cancelled. No commands sent.", "info", 2500);
       return false;
     }
     let script = m.script;

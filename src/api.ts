@@ -91,6 +91,10 @@ export interface Macro {
   script: string;
   editBeforeRun: boolean;
   parameterDefaults: Record<string, string>;
+  /** The user's warning, confirmed before every run ("" = none). */
+  warning?: string;
+  /** "caution" (a click) or "danger" (type the macro's name). */
+  warningLevel?: string;
 }
 export interface Settings {
   fontFamily: string;
