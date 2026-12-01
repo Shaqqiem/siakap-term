@@ -315,7 +315,7 @@ export class MacroPanel {
     const warnLevel = select(
       [
         ["caution", "Caution: confirm with a click"],
-        ["danger", "Danger: type the macro's name to run it"],
+        ["danger", "Danger: click Run twice"],
       ],
       m.warningLevel === "danger" ? "danger" : "caution",
     );

@@ -216,7 +216,7 @@ pub struct Macro {
     /// The user's own warning, shown (and confirmed) before every run, e.g.
     /// "This reboots the switch." Empty = none.
     pub warning: String,
-    /// "caution" (confirm with a click) or "danger" (type the macro's name).
+    /// "caution" (confirm with a click) or "danger" (click Run twice).
     pub warning_level: String,
 }
 

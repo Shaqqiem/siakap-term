@@ -50,7 +50,7 @@ It runs on Linux too (build it from source).
 - **Macros (Siakap compatible).** A macro types a list of commands into the terminal you clicked last. Highlight a
   value and click *Make input* to be asked for it on every run (`{{Switch port}}`), with a live preview and a paste
   button. Optionally edit the whole command before a run without changing the saved macro, or give a macro your own
-  warning (*"This command is destructive"*) that must be confirmed, with a click or by typing its name, before every run. Organise them in folders
+  warning (*"This command is destructive"*) that must be confirmed before every run (one click, or two for *danger*). Organise them in folders
   with drag and drop, duplicate, rename, search across folders (and inside commands), and import or export Siakap
   backups, including the ones made by the Siakap Tabby plugin.
 - **Startup commands.** A saved session can type commands once its prompt is ready, optionally in a start folder.

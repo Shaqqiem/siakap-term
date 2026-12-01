@@ -94,30 +94,40 @@ export class MacroRunner {
     this.current?.ctl.abort(reason);
   }
 
-  /** The macro's warning: "caution" asks for a click, "danger" for its name to be typed. */
+  /** The macro's warning: "caution" asks for one click, "danger" for two (Run, then Run again). */
   private confirmWarning(m: RunnableMacro, pane: Pane): Promise<boolean> {
     const danger = m.warningLevel === "danger";
     return modal<boolean>(
       `${danger ? "Danger" : "Careful"}: ${m.name}`,
       (close) => {
-        const run = h("button", { class: "danger", "data-f": "warn-run", onclick: () => close(true) }, "Run anyway") as HTMLButtonElement;
-        const typed = h("input", { "data-f": "warn-type", spellcheck: "false", autocomplete: "off", placeholder: m.name }) as HTMLInputElement;
-        const matches = () => typed.value.trim().toLowerCase() === m.name.trim().toLowerCase();
-        if (danger) {
-          run.disabled = true;
-          typed.addEventListener("input", () => (run.disabled = !matches()));
-          typed.addEventListener("keydown", (e) => e.key === "Enter" && matches() && close(true));
-        }
+        const run = h("button", { class: "danger", "data-f": "warn-run" }, danger ? "Run" : "Run anyway") as HTMLButtonElement;
+        let armedAt = 0;
+        let timer = 0;
+        run.onclick = () => {
+          if (!danger) return close(true);
+          const now = performance.now();
+          // The second click, but not part of a quick double-click.
+          if (armedAt && now - armedAt > 400) return close(true);
+          if (armedAt) return;
+          armedAt = now;
+          run.textContent = "Click again to run";
+          run.classList.add("armed");
+          window.clearTimeout(timer);
+          timer = window.setTimeout(() => {
+            armedAt = 0;
+            run.textContent = "Run";
+            run.classList.remove("armed");
+          }, 4000);
+        };
         return {
           body: h(
             "div",
             { class: "form" },
             h("div", { class: `macro-warning ${danger ? "danger" : "caution"}` }, warnIcon(), h("span", {}, m.warning ?? "")),
             h("p", { class: "muted small" }, `It will type into: ${pane.title}`),
-            danger ? h("label", { class: "field" }, h("span", {}, `Type the macro's name (${m.name}) to run it`), typed) : null,
+            danger ? h("p", { class: "muted small" }, "Click Run, then click it again to send.") : null,
           ),
           actions: [h("button", { "data-f": "warn-cancel", onclick: () => close(false) }, "Cancel"), run],
-          focus: danger ? typed : undefined,
         };
       },
       { danger, dismissValue: false },

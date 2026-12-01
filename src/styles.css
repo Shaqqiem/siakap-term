@@ -660,3 +660,5 @@ kbd.key-record { display: inline-block; min-width: 160px; padding: 8px 14px; fon
 .macro-warning.danger { background: color-mix(in srgb, #e5484d 16%, transparent); border: 1px solid color-mix(in srgb, #e5484d 50%, transparent); }
 .macro-warning.caution .icon { color: #e8c15a; flex: none; }
 .macro-warning.danger .icon { color: #ff7a7e; flex: none; }
+button.danger.armed { animation: warn-armed .9s ease-in-out infinite alternate; }
+@keyframes warn-armed { from { box-shadow: 0 0 0 0 color-mix(in srgb, #e5484d 60%, transparent); } to { box-shadow: 0 0 0 4px color-mix(in srgb, #e5484d 25%, transparent); } }

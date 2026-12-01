@@ -4,6 +4,12 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.11.2] - 2026-12-02
+
+### Changed
+- **Danger** macro warnings no longer ask you to type the macro's name: click **Run**, then click it again (**Click
+  again to run**). A quick double-click doesn't count, and after 4 seconds it goes back to **Run**.
+
 ## [0.11.1] - 2026-12-01
 
 **Ctrl+C / Ctrl+V and macro warnings.**
@@ -633,6 +639,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.11.2]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.0...v0.10.1

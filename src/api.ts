@@ -93,7 +93,7 @@ export interface Macro {
   parameterDefaults: Record<string, string>;
   /** The user's warning, confirmed before every run ("" = none). */
   warning?: string;
-  /** "caution" (a click) or "danger" (type the macro's name). */
+  /** "caution" (one click) or "danger" (Run, then Run again). */
   warningLevel?: string;
 }
 export interface Settings {
