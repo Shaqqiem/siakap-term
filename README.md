@@ -131,8 +131,7 @@ access** (a fine-grained token with access to `Shaqqiem/siakap-term` only and **
 **Check for updates** in Settings → About, then **Download and install**: Siakap downloads the
 new version, checks it against the release's checksum, and after a 3-second countdown closes. A small window then plays
 an animation (a siakap swimming, getting caught and the new window bursting out) while the update installs, and the new
-Siakap opens by itself. Pick your favourite of the 22 animations, or leave it on random, in **Settings → About →
-Update animation**. (Or download the newer `setup.exe` from the Releases page and run it.) It installs over the old version without uninstalling it first, and your sessions, macros and
+Siakap opens by itself. Each update plays a different one, picked at random. (Or download the newer `setup.exe` from the Releases page and run it.) It installs over the old version without uninstalling it first, and your sessions, macros and
 settings are kept. After an update, Siakap shows a short tour of what's new.
 
 > Installers up to 0.6.2 asked "Uninstall before installing?" when updating. If you see that, choose **Do not
@@ -179,6 +178,8 @@ master password**.
 | Close a pane | The x in the pane's corner, right-click → *Close this pane*, `Ctrl+Shift+W`, or Enter once the session has ended |
 | Move a tab | Drag it left or right. Right-click a tab to rename, duplicate or close tabs |
 | Switch tabs | `Ctrl+Tab` and `Ctrl+Shift+Tab` |
+| Zoom | `Ctrl` and `+` / `-`, or `Ctrl` and the mouse wheel, zoom the terminal you're in; `Ctrl+0` resets it |
+| Shortcuts | Every keyboard shortcut can be changed (or turned off) in Settings → Keyboard shortcuts |
 | Copy and paste | Right-click pastes; with text selected, right-click copies it. Shift+right-click for the menu. Also `Ctrl+Shift+C` and `Ctrl+Shift+V`. Both are in *Settings → Mouse and clipboard* |
 | Organise sessions | The folder button makes a folder; drag sessions onto it. Right-click a session or folder for more. Click a folder to collapse it |
 | Save what's on screen | Right-click a tab, or Shift+right-click in the terminal → *Save output to file...* (scrollback included, as plain text) |

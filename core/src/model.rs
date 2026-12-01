@@ -488,6 +488,9 @@ pub struct Settings {
     /// The animation shown while an update installs: "random" or one of
     /// `update::ANIMATIONS`.
     pub update_animation: String,
+    /// Keyboard shortcuts changed by the user: action id -> keys such as
+    /// "Ctrl+Shift+T" ("" = no shortcut). Actions not listed use their defaults.
+    pub keybindings: BTreeMap<String, String>,
     pub start_maximized: bool,
     // ---- connections
     /// SSH keep-alive interval in seconds (0 = off).
@@ -613,6 +616,7 @@ impl Default for Settings {
             touch_wsl: true,
             key_button: "auto".into(),
             update_animation: "random".into(),
+            keybindings: BTreeMap::new(),
             start_maximized: false,
             ssh_keepalive_secs: 30,
             ssh_connect_timeout_secs: 20,
@@ -749,6 +753,18 @@ impl Settings {
         pick(&mut self.font_weight, &["300", "normal", "500", "bold"], "normal");
         pick(&mut self.cursor_inactive, &["outline", "block", "bar", "underline", "none"], "outline");
         pick(&mut self.new_tab_position, &["end", "next"], "end");
+        self.keybindings.retain(|id, keys| {
+            id.len() <= 24
+                && id.bytes().all(|b| b.is_ascii_alphabetic())
+                && keys.len() <= 40
+                && keys.chars().all(|c| c.is_ascii_graphic())
+        });
+        while self.keybindings.len() > 64 {
+            let last = self.keybindings.keys().next_back().cloned();
+            if let Some(k) = last {
+                self.keybindings.remove(&k);
+            }
+        }
         if self.update_animation != "random" && !crate::update::is_animation(&self.update_animation) {
             self.update_animation = "random".into();
         }
@@ -1083,6 +1099,13 @@ mod tests {
         assert_eq!(s.startup_shell, "wsl:Debian");
         assert_eq!(Settings { startup_panes: 3, ..Default::default() }.sanitized().startup_panes, 1);
         assert_eq!(Settings { startup_panes: 4, ..Default::default() }.sanitized().startup_panes, 4);
+        let mut kb = BTreeMap::new();
+        kb.insert("newTab".to_string(), "Alt+T".to_string());
+        kb.insert("zoomIn".to_string(), String::new());
+        kb.insert("bad id!".to_string(), "Ctrl+X".to_string());
+        kb.insert("find".to_string(), "Ctrl+\u{7}".to_string());
+        let k = Settings { keybindings: kb, ..Default::default() }.sanitized().keybindings;
+        assert_eq!(k.keys().map(String::as_str).collect::<Vec<_>>(), ["newTab", "zoomIn"]);
         assert_eq!(
             Settings { update_animation: "storm".into(), ..Default::default() }.sanitized().update_animation,
             "storm"

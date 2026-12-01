@@ -15,7 +15,7 @@ import { confirmDelete } from "./sftp";
 import { signInDialog } from "./tabs";
 import { alertDialog, confirmDialog, h, promptDialog, toast } from "./ui";
 import { resolveApp, resolveTerm } from "./wallpaper";
-import { UPDATE_ANIMATIONS } from "./anim/index";
+import { STARTUP_IDS, UPDATE_ANIMATIONS, animById } from "./anim/index";
 import { previewAnimation } from "./anim/overlay";
 
 export interface AdminContext {
@@ -187,7 +187,9 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
     group(
       "Start-up",
       "The welcome splash, including the special days.",
-      ...DAYS.map(([label, date]) => btn(label, () => showSplash({ force: true, date }))),
+      ...DAYS.map(([label, date]) => btn(label, () => showSplash({ force: true, date, kind: "logo" }))),
+      btn("Random (as at start)", () => showSplash({ force: true })),
+      ...STARTUP_IDS.map((id) => btn(`Animation: ${animById(id)?.name ?? id}`, () => showSplash({ force: true, kind: id }))),
       btn("Screensaver now", ctx.screensaver),
       btn("Lock screen", ctx.lock),
     ),
@@ -306,7 +308,14 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
       const ver = h("input", { value: "0.10.0", spellcheck: "false", size: 8, title: "Version shown in the animation" }) as HTMLInputElement;
       return group(
         `Update animations (${UPDATE_ANIMATIONS.length})`,
-        "Each one as it plays in the update window. With \"pretend install\", the installing part follows made-up progress (with a pause) like a real install, and the catch starts when it reaches 100%. Arrow keys step through them.",
+        "Each one as it plays in the update window. Users always get a random one; the first list picks which one plays on this PC's own updates. With \"pretend install\", the installing part follows made-up progress (with a pause) like a real install, and the catch starts when it reaches 100%. Arrow keys step through them.",
+        (() => {
+          // Which one plays on this PC's own updates (users always get a random one).
+          const sel = h("select", { title: "Animation for this PC's updates" }, h("option", { value: "random" }, "My updates: random"), ...UPDATE_ANIMATIONS.map((a) => h("option", { value: a.id }, `My updates: ${a.name}`))) as HTMLSelectElement;
+          void ctx.settings().then((s) => (sel.value = s.updateAnimation || "random"));
+          sel.addEventListener("change", () => void ctx.saveSettings({ updateAnimation: sel.value }).then(() => toast(sel.value === "random" ? "This PC's updates: random animation." : `This PC's updates: ${sel.selectedOptions[0].text.slice(12)}.`, "ok", 2500)));
+          return sel;
+        })(),
         h("label", { class: "check small" }, sim, " Pretend install"),
         h("label", { class: "small" }, "Version ", ver),
         ...UPDATE_ANIMATIONS.map((a) => btn(a.name, () => previewAnimation(a.id, { version: ver.value.trim() || ctx.version, simulateInstall: sim.checked }))),

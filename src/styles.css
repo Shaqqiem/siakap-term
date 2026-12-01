@@ -635,3 +635,17 @@ details.set-fold:not([open]) > :not(summary) { display: none; }
 .token-ctl { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .token-ctl .inline { flex-wrap: nowrap; }
 .token-ctl input { width: 170px; }
+
+/* ---- startup splash with an update animation (cut short) */
+.splash-anim-wrap { background: var(--bg); }
+.splash-anim-box { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(560px, 82vw); animation: splash-rise .5s cubic-bezier(.2,.8,.2,1); }
+.splash-anim { display: block; width: 100%; border-radius: 10px; background: #000; box-shadow: 0 18px 50px #0007; }
+.splash-anim.pixel { image-rendering: pixelated; image-rendering: crisp-edges; }
+.splash-anim-title { font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+
+/* ---- terminal zoom (Ctrl and + / -, Ctrl + wheel) */
+.zoom-badge { position: absolute; top: 10px; right: 14px; z-index: 6; padding: 4px 10px; border-radius: 8px; background: color-mix(in srgb, var(--bg2) 88%, transparent); border: 1px solid var(--line); color: var(--fg); font-size: 12.5px; font-variant-numeric: tabular-nums; pointer-events: none; animation: zoom-badge .9s ease forwards; }
+@keyframes zoom-badge { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+
+.key-ctl { flex-wrap: wrap; justify-content: flex-end; }
+kbd.key-record { display: inline-block; min-width: 160px; padding: 8px 14px; font-size: 15px; text-align: center; }

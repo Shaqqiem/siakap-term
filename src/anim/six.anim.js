@@ -371,7 +371,7 @@ const VER = () => CTL.version || "0.10.0";
   // ---------- 3. Terminal: green phosphor CRT ----------
   const TM = { bg: "#05170c", fg: "#43ff7f", dim: "#1f8a46", dark: "#0c3019" };
   const tmFish = { B: TM.dim, S: TM.fg, L: TM.fg, F: TM.dim, T: TM.dim, E: TM.bg, P: TM.bg };
-  const LOG = () => [["> SIAKAP UPDATE", 0], ["DOWNLOAD OK", 0.8], ["SHA256 OK", 1.6], ["INSTALLING...", 2.4], ["DONE. > REEL --IN", L], [("CAUGHT: SIAKAP " + VER()), L + R + 0.3]];
+  const LOG = () => CTL.startup ? [["> SIAKAP", 0], ["LOADING...", 0.4]] : [["> SIAKAP UPDATE", 0], ["DOWNLOAD OK", 0.8], ["SHA256 OK", 1.6], ["INSTALLING...", 2.4], ["DONE. > REEL --IN", L], [("CAUGHT: SIAKAP " + VER()), L + R + 0.3]];
   const off = document.createElement("canvas"); off.width = W; off.height = H;
   const offg = off.getContext("2d");
   const term = {

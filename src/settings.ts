@@ -1,6 +1,6 @@
 // Settings, shown as its own tab: a section list on the left (with search) and
 // compact rows on the right. Every change is saved straight away.
-import { isMac, isWindows, keyLabel } from "./platform";
+import { isMac, isWindows } from "./platform";
 import { icon, iconPackFor, iconVariant, type IconPack } from "./icons";
 
 const PACK_NAMES: Record<IconPack, string> = { line: "Line", solid: "Solid", pixel: "Pixel", tiles: "Tiles", neon: "Neon", iso: "Isometric 3D", badges: "Badges", doodle: "Doodle", emoji: "Emoji" };
@@ -17,8 +17,8 @@ import { accentOf, appColours, setGlass } from "./skin";
 import { wallpaperChanged } from "./wallpaper";
 import { version as APP_VERSION } from "../package.json";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { UPDATE_ANIMATIONS, pickAnimation } from "./anim/index";
-import { previewAnimation } from "./anim/overlay";
+import { ACTIONS, comboLabel, comboOf, keysFor, stealsFromTerminal, usableCombo, usedBy, type ActionId } from "./keys";
+import { pickAnimation } from "./anim/index";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -31,19 +31,11 @@ interface Section {
 
 type Opt = [string, string];
 
-const SHORTCUTS: [string, string][] = [
-  ["Ctrl+Shift+T", "New tab"],
-  ["Ctrl+Shift+D", "Split side by side"],
-  ["Ctrl+Shift+E", "Split top and bottom"],
-  ["Ctrl+Shift+G", "Split into four panes"],
-  ["Ctrl+Shift+W", "Close the focused pane"],
-  ["Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"],
-  ["Ctrl+Shift+C", "Copy the selection"],
-  ["Ctrl+Shift+F", "Find in the terminal (Enter next, Shift+Enter previous)"],
-  ["Ctrl+Shift+V", "Paste"],
-  ["Right-click", "Paste, or copy when text is selected (if turned on below)"],
+/** Mouse and fixed keys (not changeable). */
+const FIXED_SHORTCUTS: [string, string][] = [
+  ["Ctrl + mouse wheel", "Zoom the terminal in or out"],
+  ["Right-click", "Paste, or copy when text is selected (if turned on under Mouse and clipboard)"],
   ["Shift+right-click", "Terminal menu"],
-  ["Ctrl+Shift+B", "Send a break (serial consoles)"],
   ["Esc", "Stop a running macro"],
   ["Middle-click a tab", "Close it"],
 ];
@@ -802,7 +794,7 @@ export class SettingsPanel {
         h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-fishing", onclick: () => this.onPlayFishing?.() }, "Play")),
       ),
       this.sub("Welcome splash"),
-      this.toggle("splash", "Show a welcome splash when Siakap starts", "The logo, a greeting and the version, for about two seconds. Click or press a key to skip it."),
+      this.toggle("splash", "Show a welcome splash when Siakap starts", "The logo and a greeting, or a short fishing animation, for two or three seconds. Click or press a key to skip it."),
     ];
   }
 
@@ -1032,7 +1024,94 @@ export class SettingsPanel {
   }
 
   private shortcuts(): HTMLElement[] {
-    return SHORTCUTS.map(([raw, what]) => [keyLabel(raw), what]).map(([k, what]) => h("div", { class: "set-row compact", "data-search": `${k} ${what}`.toLowerCase() }, h("div", { class: "set-text" }, h("div", { class: "set-label" }, what)), h("div", { class: "set-control" }, h("kbd", {}, k))));
+    const kb = this.s.keybindings ?? {};
+    const rows = ACTIONS.map((a) => {
+      const keys = keysFor(a.id);
+      const changed = a.id in kb;
+      const row = this.row(
+        a.label,
+        "",
+        h(
+          "div",
+          { class: "inline key-ctl" },
+          ...(keys.length ? keys.map((k) => h("kbd", {}, comboLabel(k))) : [h("span", { class: "muted small" }, "None")]),
+          h("button", { type: "button", class: "small-btn", "data-f": `key-change-${a.id}`, onclick: () => void this.recordKey(a.id) }, "Change"),
+          changed
+            ? h("button", { type: "button", class: "small-btn", title: `Back to ${a.keys.map(comboLabel).join(" or ")}`, onclick: () => this.setKey(a.id, null) }, "Reset")
+            : null,
+        ),
+        { cls: "compact" },
+      );
+      row.dataset.search = `${a.label} ${keys.join(" ")}`.toLowerCase();
+      return row;
+    });
+    const fixed = FIXED_SHORTCUTS.map(([k, what]) => h("div", { class: "set-row compact", "data-search": `${k} ${what}`.toLowerCase() }, h("div", { class: "set-text" }, h("div", { class: "set-label" }, what)), h("div", { class: "set-control" }, h("kbd", {}, k))));
+    return [
+      h("p", { class: "muted small set-block" }, "Click Change and press the keys you want. Shortcuts need Ctrl, Alt or ⌘, or a function key. On a Mac, ⌘ and a letter also works wherever Ctrl+Shift and that letter is set."),
+      ...rows,
+      Object.keys(kb).length
+        ? this.row("All shortcuts", "", h("button", { type: "button", "data-f": "keys-reset-all", onclick: () => this.set({ keybindings: {} }, true) }, "Reset all"))
+        : h("span"),
+      this.sub("Mouse and fixed keys"),
+      ...fixed,
+    ];
+  }
+
+  /** Change one shortcut (null = back to the default, "" = none). */
+  private setKey(id: ActionId, combo: string | null, alsoClear?: ActionId) {
+    const kb = { ...(this.s.keybindings ?? {}) };
+    if (combo === null) delete kb[id];
+    else kb[id] = combo;
+    if (alsoClear) {
+      // The other action keeps any other keys it had, or has none.
+      const rest = keysFor(alsoClear).filter((k) => k !== combo);
+      kb[alsoClear] = rest[0] ?? "";
+    }
+    this.set({ keybindings: kb }, true);
+  }
+
+  /** Ask for a new shortcut: the next key press (with its modifiers). */
+  private async recordKey(id: ActionId) {
+    const action = ACTIONS.find((a) => a.id === id)!;
+    let combo = "";
+    const shown = h("kbd", { class: "key-record" }, "Press the keys...");
+    const note = h("p", { class: "muted small" }, "Esc cancels.");
+    const save = h("button", { class: "primary", disabled: true, "data-f": "key-save" }, "Save") as HTMLButtonElement;
+    let onKey: ((e: KeyboardEvent) => void) | null = null;
+    const result = await modal<string | null>(
+      `Shortcut: ${action.label}`,
+      (close) => {
+        onKey = (e: KeyboardEvent) => {
+          if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) return; // the dialog closes
+          const c = comboOf(e);
+          if (!c) return; // a modifier on its own
+          if (!usableCombo(c)) {
+            note.textContent = `${comboLabel(c)} can't be a shortcut: add Ctrl, Alt or ⌘, or use a function key.`;
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          combo = c;
+          shown.textContent = comboLabel(c);
+          const other = usedBy(c, id);
+          const steals = stealsFromTerminal(c);
+          note.textContent = [other ? `${other.label} uses it now; saving moves it here.` : "", steals ? `The terminal won't get ${comboLabel(c)} any more (it's used for ${steals}).` : ""].filter(Boolean).join(" ") || "Free to use.";
+          save.disabled = false;
+        };
+        window.addEventListener("keydown", onKey, true);
+        save.onclick = () => close(combo);
+        return {
+          body: h("div", { class: "form" }, h("p", {}, `Press the keys for ${action.label.toLowerCase()}.`), shown, note),
+          actions: [h("button", { "data-f": "key-none", onclick: () => close("") }, "No shortcut"), h("button", { onclick: () => close(null) }, "Cancel"), save],
+        };
+      },
+      { dismissValue: null },
+    );
+    if (onKey) window.removeEventListener("keydown", onKey, true);
+    if (result === null) return;
+    const other = result ? usedBy(result, id) : undefined;
+    this.setKey(id, result, other?.id);
+    toast(result ? `${action.label}: ${comboLabel(result)}` : `${action.label}: no shortcut`, "ok", 2000);
   }
 
   private about(): HTMLElement[] {
@@ -1071,35 +1150,6 @@ export class SettingsPanel {
       this.row("Updates", "Asks GitHub for the newest release, only when you click. Siakap never checks on its own.", btn),
       this.updateAccess(),
       h("div", { class: "set-block update-block", "data-search": "update check version download" }, result),
-      this.choice(
-        "updateAnimation",
-        "Update animation",
-        "Plays in a small window while an update installs, then the new Siakap opens. Random picks a different one each time.",
-        [["random", "Random each time"], ...UPDATE_ANIMATIONS.map((a): Opt => [a.id, a.name])],
-        (v) => v,
-        true,
-      ),
-      this.fold(
-        "animations",
-        `All update animations (${UPDATE_ANIMATIONS.length})`,
-        false,
-        ...UPDATE_ANIMATIONS.map((a) => {
-          const using = this.s.updateAnimation === a.id;
-          return this.row(
-            a.name,
-            a.blurb,
-            h(
-              "div",
-              { class: "inline" },
-              h("button", { type: "button", onclick: () => previewAnimation(a.id, { version: APP_VERSION }) }, icon("play", 14), " Preview"),
-              using
-                ? h("span", { class: "badge" }, "in use")
-                : h("button", { type: "button", onclick: () => this.set({ updateAnimation: a.id }, true) }, "Use"),
-            ),
-            { cls: "compact anim-row" },
-          );
-        }),
-      ),
       this.row(
         "Fonts",
         "The Doto dot-matrix font is built into Siakap under the SIL Open Font License.",

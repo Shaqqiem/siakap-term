@@ -4,6 +4,24 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.11.0] - 2026-12-01
+
+**Zoom, your own shortcuts, and a fishing splash.**
+
+### New
+- **Zoom a terminal** with `Ctrl` and `+` / `-` (or the numeric keypad), or `Ctrl` and the mouse wheel; `Ctrl+0` goes
+  back to the size in Settings. Each terminal zooms on its own, and a small label shows the size.
+- **Change the keyboard shortcuts** in Settings → Keyboard shortcuts: click **Change** and press the keys you want,
+  or choose **No shortcut**. If another action already uses those keys, they move to the new one, and Siakap warns you
+  when a key would no longer reach the terminal (such as `Ctrl+C`). **Reset** puts one back; **Reset all** puts them all
+  back.
+- **The welcome splash** is sometimes a short fishing animation now (a siakap eating the line, then a new window
+  bursting out), and sometimes the logo and greeting as before. Click or press a key to skip it.
+
+### Changed
+- The update animation is a surprise: each update plays a random one. The **Update animation** choice and the list
+  of previews are gone from Settings → About.
+
 ## [0.10.1] - 2026-12-01
 
 **Updates from private releases.**
@@ -599,6 +617,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.11.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.9...v0.10.0
 [0.9.9]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.8...v0.9.9

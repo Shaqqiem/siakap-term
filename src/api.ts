@@ -176,6 +176,8 @@ export interface Settings {
   keyButton: "auto" | "always" | "never";
   /** "random" or an id from src/anim/ids.json. */
   updateAnimation: string;
+  /** Shortcuts changed by the user (action id -> keys, "" = none). */
+  keybindings: Record<string, string>;
   startMaximized: boolean;
   sshKeepaliveSecs: number;
   sshConnectTimeoutSecs: number;

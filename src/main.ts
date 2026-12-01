@@ -1,6 +1,7 @@
 import "./styles.css";
 import { buildFishing } from "./fishing";
-import { appShortcut, isMac, isWindows, keyButtonVisible } from "./platform";
+import { isMac, isWindows, keyButtonVisible } from "./platform";
+import { actionFor, setCustomKeys } from "./keys";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -124,6 +125,7 @@ function previousMinor(): string {
 
 let shownHidden: boolean | undefined;
 function applySettings(s: Settings) {
+  setCustomKeys(s.keybindings);
   // Cheap (only looks for the programs); also catches usbipd-win or WSL installed later.
   window.setTimeout(() => void refreshKeyAvailability());
   tabs.applySettings(s);
@@ -402,6 +404,13 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.11.0",
+    title: "Zoom and your own shortcuts",
+    text: "Zoom a terminal with Ctrl and + or -, or Ctrl and the mouse wheel (Ctrl+0 resets it). Every shortcut can now be changed here: click Change and press the keys you want.",
+    target: "#set-keys",
+    before: () => openSettings("keys"),
+  },
+  {
     since: "0.10.1",
     title: "Update access",
     text: "Siakap's releases are private now. Paste your GitHub access token under Update access here, and Check for updates and Download and install keep working. It's kept encrypted in your vault.",
@@ -411,7 +420,7 @@ const ALL_STEPS: TourStep[] = [
   {
     since: "0.10.0",
     title: "Updates you can watch",
-    text: "When you install an update, a small window now plays an animation while it installs, then the new Siakap opens. Pick your favourite of the 22 (or leave it on random) here, under Update animation, and preview them all.",
+    text: "When you install an update, a small window now plays a surprise animation while it installs (a different one each time), then the new Siakap opens.",
     target: "#set-about",
     before: () => openSettings("about"),
   },
@@ -1209,13 +1218,13 @@ async function layout(kind: "h" | "v" | "grid") {
 
 window.addEventListener("keydown", (e) => {
   if (isModalOpen() || !$("lock").classList.contains("hidden")) return;
-  const cs = appShortcut(e);
-  if (cs && e.code === "KeyT") (e.preventDefault(), void newLocal());
-  else if (cs && e.code === "KeyD") (e.preventDefault(), void layout("h"));
-  else if (cs && e.code === "KeyE") (e.preventDefault(), void layout("v"));
-  else if (cs && e.code === "KeyG") (e.preventDefault(), void layout("grid"));
-  else if (cs && e.code === "KeyW") (e.preventDefault(), tabs.focusedPane && void tabs.closePane(tabs.focusedPane));
-  else if (e.ctrlKey && e.code === "Tab") (e.preventDefault(), tabs.cycle(e.shiftKey ? -1 : 1));
+  const act = actionFor(e, "app");
+  if (act === "newTab") (e.preventDefault(), void newLocal());
+  else if (act === "splitH") (e.preventDefault(), void layout("h"));
+  else if (act === "splitV") (e.preventDefault(), void layout("v"));
+  else if (act === "grid") (e.preventDefault(), void layout("grid"));
+  else if (act === "closePane") (e.preventDefault(), tabs.focusedPane && void tabs.closePane(tabs.focusedPane));
+  else if (act === "nextTab" || act === "prevTab") (e.preventDefault(), tabs.cycle(act === "prevTab" ? -1 : 1));
   else if (e.key === "Escape" && runner.busy) runner.stop("stopped with Esc");
 });
 

@@ -1,5 +1,5 @@
 // Tabs, each holding a binary split tree of terminal panes.
-import { appShortcut } from "./platform";
+import { actionFor } from "./keys";
 import { icon } from "./icons";
 import { record } from "./diag";
 import { loader } from "./loader";
@@ -44,6 +44,8 @@ export interface Pane {
   decoder: TextDecoder;
   /** Input typed before the backend returned the terminal id. */
   pending: string[];
+  /** Zoom: points added to (or taken from) the font size in Settings. */
+  zoom?: number;
   /** Reconnect in place after the connection ended (R key). */
   reconnect?: () => void;
   /** When the running command started (for the finish chime). */
@@ -268,6 +270,7 @@ export class TabManager {
       else if (!p.cmd) this.attachStatus(p);
       else p.cmd.fallback = s.tabStatusFallback;
       Object.assign(p.term.options, this.termOptions(s));
+      if (p.zoom) p.term.options.fontSize = Math.min(72, Math.max(6, s.fontSize + p.zoom));
       this.refit(p);
     }
   }
@@ -376,9 +379,27 @@ export class TabManager {
       programScrolls: () => term.buffer.active.type === "alternate" || term.modes.mouseTrackingMode !== "none",
       setFontSize: (px) => {
         term.options.fontSize = px;
+        pane.zoom = px - (this.settings?.fontSize ?? px);
         this.refit(pane);
       },
     });
+    // Ctrl + mouse wheel zooms this terminal (a trackpad's small steps add up).
+    let wheel = 0;
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        if (!e.ctrlKey || e.altKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        wheel += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+        // One step per wheel notch (about 100); a trackpad's small steps add up.
+        while (Math.abs(wheel) >= 100) {
+          this.zoom(pane, wheel < 0 ? 1 : -1);
+          wheel -= Math.sign(wheel) * 100;
+        }
+      },
+      { capture: true, passive: false },
+    );
     term.attachCustomKeyEventHandler((e) => this.keyHandler(pane, e));
     term.onData((d) => {
       if (pane.termId !== null && pane.status === "connected") {
@@ -566,31 +587,51 @@ export class TabManager {
   private keyHandler(pane: Pane, e: KeyboardEvent): boolean {
     if (e.type !== "keydown") return true;
     if (e.key === "Enter" && !e.repeat && pane.status === "connected") play("enter");
-    const ctrlShift = appShortcut(e);
-    if (ctrlShift && e.code === "KeyC") {
+    const act = actionFor(e, "terminal");
+    if (act === "copy") {
       if (pane.term.hasSelection()) api.clipboardWrite(this.copyText(pane.term.getSelection())).catch(() => {});
       e.preventDefault();
       return false;
     }
-    if (ctrlShift && e.code === "KeyV") {
+    if (act === "paste") {
       e.preventDefault();
       api.clipboardRead().then((t) => this.guardedPaste(pane, t), () => toast("Clipboard is not available.", "error"));
       return false;
     }
-    if (ctrlShift && e.code === "KeyF") {
+    if (act === "find") {
       e.preventDefault();
       this.openFind(pane);
       return false;
     }
-    // Let app shortcuts bubble to the window handler.
-    if (ctrlShift && e.code === "KeyB" && pane.kind === "serial") {
+    if (act === "sendBreak" && pane.kind === "serial") {
       e.preventDefault();
       void this.sendBreak(pane);
       return false;
     }
-    if (ctrlShift && ["KeyT", "KeyD", "KeyE", "KeyG", "KeyW"].includes(e.code)) return false;
-    if (e.ctrlKey && e.code === "Tab") return false;
+    if (act === "zoomIn" || act === "zoomOut" || act === "zoomReset") {
+      e.preventDefault();
+      this.zoom(pane, act === "zoomIn" ? 1 : act === "zoomOut" ? -1 : 0);
+      return false;
+    }
+    // App shortcuts bubble to the window handler instead of reaching the program.
+    if (actionFor(e, "app")) return false;
     return true;
+  }
+
+  /** Zoom one terminal in (+1) or out (-1) a step, or back to the size in Settings (0). */
+  zoom(pane: Pane, step: number) {
+    const base = this.settings?.fontSize ?? 14;
+    const now = pane.term.options.fontSize ?? base;
+    const size = step === 0 ? base : Math.min(72, Math.max(6, now + step));
+    pane.zoom = size - base;
+    if (size !== now) {
+      pane.term.options.fontSize = size;
+      this.refit(pane);
+    }
+    pane.el.querySelector(".zoom-badge")?.remove();
+    const badge = h("div", { class: "zoom-badge" }, `${Math.round((size / base) * 100)}%`);
+    pane.el.append(badge);
+    window.setTimeout(() => badge.remove(), 900);
   }
 
   /** "Touch your security key" over the pane while a FIDO key waits. */

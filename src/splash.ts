@@ -8,6 +8,7 @@ import { FISH, paintFish } from "./screensaver";
 import { specialDay } from "./eggs";
 import { applySkin, drawIcon, setGlass } from "./skin";
 import { h } from "./ui";
+import { STARTUP_IDS, animById, play } from "./anim/index";
 
 /** Theme colours remembered from the last session (not secret). */
 export function storedLook(): Partial<Settings> | null {
@@ -45,8 +46,17 @@ function greeting() {
   return hr < 5 ? "Working late" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
 }
 
-export function showSplash(opts: { force?: boolean; date?: Date } = {}): Promise<void> {
+/**
+ * The splash when Siakap starts: the logo and a greeting, or (about half the
+ * time) a short cut of one of the update animations. Special days always get
+ * the logo, with their own greeting.
+ */
+export function showSplash(opts: { force?: boolean; date?: Date; kind?: "logo" | string } = {}): Promise<void> {
   if (!opts.force && (!splashEnabled() || matchMedia("(prefers-reduced-motion: reduce)").matches)) return Promise.resolve();
+  const special = !!specialDay(opts.date);
+  const kind = opts.kind ?? (special || Math.random() < 0.5 ? "logo" : STARTUP_IDS[Math.floor(Math.random() * STARTUP_IDS.length)]);
+  const anim = kind === "logo" ? undefined : animById(kind);
+  if (anim) return animSplash(anim);
   return new Promise((resolve) => {
     const stored = storedLook();
     const firstRun = !stored; // nothing remembered yet: Siakap has never been opened here
@@ -111,5 +121,35 @@ export function showSplash(opts: { force?: boolean; date?: Date } = {}): Promise
     el.addEventListener("click", close);
     window.addEventListener("keydown", close, true);
     window.setTimeout(close, 2100);
+  });
+}
+
+/** One of the update animations, cut short: its opening, then the new window. */
+function animSplash(anim: NonNullable<ReturnType<typeof animById>>): Promise<void> {
+  return new Promise((resolve) => {
+    const canvas = h("canvas", { class: "splash-anim" }) as HTMLCanvasElement;
+    const el = h(
+      "div",
+      { class: "splash splash-anim-wrap", role: "presentation" },
+      h("div", { class: "splash-anim-box" }, canvas, h("div", { class: "splash-anim-title" }, "Siakap Terminal")),
+      h("div", { class: "splash-version" }, `Version ${APP_VERSION}`),
+    );
+    document.body.append(el);
+    let done = false;
+    const close = () => {
+      if (done) return;
+      done = true;
+      el.classList.add("leaving");
+      window.removeEventListener("keydown", close, true);
+      window.setTimeout(() => {
+        player.stop();
+        el.remove();
+        resolve();
+      }, 380);
+    };
+    const player = play(canvas, anim, { version: APP_VERSION, startup: true, onEnd: close });
+    el.addEventListener("click", close);
+    window.addEventListener("keydown", close, true);
+    window.setTimeout(close, 6000); // never longer than this
   });
 }

@@ -9,7 +9,7 @@ import * as final from "./final.anim.js";
 import IDS from "./ids.json";
 
 interface Pack {
-  CTL: { loading: boolean | null; prog: number | null; version: string };
+  CTL: { loading: boolean | null; prog: number | null; version: string; startup?: boolean };
   designs: Record<string, unknown>;
   run: (d: unknown, ctx: CanvasRenderingContext2D, t: number, dt: number, st: Record<string, unknown>, now: number) => string;
 }
@@ -26,6 +26,8 @@ export interface UpdateAnim {
   pixel: boolean;
   /** When "installing" ends in the preview timeline (seconds). */
   L: number;
+  /** When the ending (the "boom") starts. */
+  BOOM: number;
   /** When the new window is fully shown. */
   END: number;
   /** Preview loop length. */
@@ -59,8 +61,11 @@ const ROWS: Row[] = [
 ];
 
 export const UPDATE_ANIMATIONS: UpdateAnim[] = ROWS.map(([id, name, blurb, pack, key, W, H, pixel, [l, c, s, b], hold]) => ({
-  id, name, blurb, pack, key, W, H, pixel, L: l, END: l + c + s + b, TOTAL: l + c + s + b + hold,
+  id, name, blurb, pack, key, W, H, pixel, L: l, BOOM: l + c + s, END: l + c + s + b, TOTAL: l + c + s + b + hold,
 }));
+
+/** Used as the loading screen when Siakap starts (designs 1-8). */
+export const STARTUP_IDS = ["pocket", "ink", "terminal", "sunset", "ice", "arcade", "abyss", "storm"];
 
 /** The ids in the same order as ids.json (which the backend checks too). */
 export const ANIMATION_IDS: string[] = IDS;
@@ -85,6 +90,11 @@ export interface PlayOptions {
   onEnd?: () => void;
   loop?: boolean;
   speed?: () => number;
+  /**
+   * Siakap starting: about a second of the opening scene, then straight to the
+   * ending (the new window appearing). `onEnd` when it has played.
+   */
+  startup?: boolean;
 }
 
 export interface Player {
@@ -118,8 +128,21 @@ export function play(canvas: HTMLCanvasElement, anim: UpdateAnim, opts: PlayOpti
     last = now;
     const ctl = anim.pack.CTL;
     ctl.version = opts.version;
+    ctl.startup = !!opts.startup;
     let tv: number;
-    if (opts.progress) {
+    if (opts.startup) {
+      t += dt;
+      const OPEN = 0.8;
+      if (t < OPEN) {
+        ctl.loading = true;
+        ctl.prog = Math.min(1, t / OPEN);
+        tv = t;
+      } else {
+        ctl.loading = false;
+        ctl.prog = null;
+        tv = anim.BOOM + (t - OPEN);
+      }
+    } else if (opts.progress) {
       const p = opts.progress();
       // When the install finishes, the bar first fills up to 100 % (0.8 s).
       if (p.done && fillFrom === null) ((fillFrom = lastProg), (fillAt = t));
@@ -165,8 +188,8 @@ export function play(canvas: HTMLCanvasElement, anim: UpdateAnim, opts: PlayOpti
         opts.onCaption?.("Installing…");
       }
     }
-    const shown = broken ? !opts.progress || doneAt !== null : tv >= anim.END + 0.8;
-    if (!ended && shown && (opts.progress ? doneAt !== null && !opts.frozen?.() : !opts.loop)) {
+    const shown = broken ? !opts.progress || doneAt !== null : tv >= anim.END + (opts.startup ? 0.1 : 0.8);
+    if (!ended && shown && (opts.startup || (opts.progress ? doneAt !== null && !opts.frozen?.() : !opts.loop))) {
       ended = true;
       opts.onEnd?.();
     }
