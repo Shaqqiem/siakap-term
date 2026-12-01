@@ -151,6 +151,14 @@ fetches that version's `CHANGELOG.md` from `raw.githubusercontent.com` for the n
 Releases page. *Open download page* only opens addresses under this repository's Releases page, which the backend
 checks before handing the address to the browser.
 
+**Update access token.** The repository and its releases are private, so checking and downloading need a GitHub
+access token, which you paste under *Settings → About → Update access*. It is stored inside the encrypted vault (never in
+settings, backups or logs), the web view only ever gets its last four characters, and the backend only sends it to
+`api.github.com`: as a `Bearer` header on the release check, and on the release-file downloads, which go through
+GitHub's asset API. GitHub answers those with a short-lived link to its file host, which Siakap follows *without* the
+token. Use a fine-grained token limited to this repository with *Contents: Read-only*, so a leaked token can't do more
+than download releases. Removing it in Settings deletes it from the vault.
+
 **Download and install (manual).** If you then click *Download and install*:
 
 - The backend downloads the release's `setup.exe` and `SHA256SUMS.txt`, and only from this repository's release

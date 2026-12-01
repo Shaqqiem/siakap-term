@@ -783,6 +783,9 @@ pub struct VaultData {
     /// Windows-protected `remember.json`. Lets the user set a password
     /// later without knowing the random one.
     pub passwordless: bool,
+    /// A GitHub access token for updates while the repository is private.
+    /// Only ever sent to api.github.com; never shown to the web view.
+    pub github_token: Option<String>,
 }
 
 impl VaultData {

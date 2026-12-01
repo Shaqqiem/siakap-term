@@ -402,6 +402,13 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.10.1",
+    title: "Update access",
+    text: "Siakap's releases are private now. Paste your GitHub access token under Update access here, and Check for updates and Download and install keep working. It's kept encrypted in your vault.",
+    target: "#set-about",
+    before: () => openSettings("about"),
+  },
+  {
     since: "0.10.0",
     title: "Updates you can watch",
     text: "When you install an update, a small window now plays an animation while it installs, then the new Siakap opens. Pick your favourite of the 22 (or leave it on random) here, under Update animation, and preview them all.",

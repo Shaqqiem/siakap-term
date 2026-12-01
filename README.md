@@ -126,7 +126,9 @@ is kept. On a Mac, ⌘ replaces Ctrl+Shift in the shortcuts (⌘T new tab, ⌘C 
 pane); Ctrl+C still goes to the terminal. The security-key button and *open without the master password* are
 Windows-only.
 
-**Updating:** click **Check for updates** in Settings → About, then **Download and install**: Siakap downloads the
+**Updating:** Siakap's releases are private, so first add your GitHub access token under **Settings → About → Update
+access** (a fine-grained token with access to `Shaqqiem/siakap-term` only and **Contents: Read-only**). Then click
+**Check for updates** in Settings → About, then **Download and install**: Siakap downloads the
 new version, checks it against the release's checksum, and after a 3-second countdown closes. A small window then plays
 an animation (a siakap swimming, getting caught and the new window bursting out) while the update installs, and the new
 Siakap opens by itself. Pick your favourite of the 22 animations, or leave it on random, in **Settings → About →

@@ -1069,6 +1069,7 @@ export class SettingsPanel {
     return [
       this.row("Version", "", h("span", { class: "mono", onclick: () => versionClicked(APP_VERSION) }, APP_VERSION)),
       this.row("Updates", "Asks GitHub for the newest release, only when you click. Siakap never checks on its own.", btn),
+      this.updateAccess(),
       h("div", { class: "set-block update-block", "data-search": "update check version download" }, result),
       this.choice(
         "updateAnimation",
@@ -1116,6 +1117,39 @@ export class SettingsPanel {
       ),
       h("p", { class: "muted small set-block" }, "Siakap only connects to the servers and devices you open, and to GitHub when you click Check for updates or Download and install. It sends no usage data and never checks for anything on its own."),
     ];
+  }
+
+  /** GitHub access token: Siakap's releases are private, so updates need one. */
+  private updateAccess(): HTMLElement {
+    const status = h("span", { class: "muted small" }, "...");
+    const input = h("input", { type: "password", placeholder: "github_pat_...", autocomplete: "off", spellcheck: "false", "data-f": "gh-token" }) as HTMLInputElement;
+    const save = h("button", { type: "button", "data-f": "gh-token-save" }, "Save") as HTMLButtonElement;
+    const remove = h("button", { type: "button", class: "hidden", "data-f": "gh-token-remove" }, "Remove") as HTMLButtonElement;
+    const show = async () => {
+      const last = await api.updateTokenStatus().catch(() => null);
+      status.textContent = last ? `Saved (ends in ${last}).` : "No token saved.";
+      remove.classList.toggle("hidden", !last);
+      input.placeholder = last ? "Paste a new token to replace it" : "github_pat_...";
+    };
+    const set = async (token: string) => {
+      try {
+        await api.updateTokenSet(token);
+        input.value = "";
+        toast(token ? "Token saved. Check for updates to try it." : "Token removed.", "ok", 2500);
+      } catch (e) {
+        toast(messageOf(e), "error");
+      }
+      await show();
+    };
+    save.onclick = () => input.value.trim() && void set(input.value);
+    input.addEventListener("keydown", (e) => e.key === "Enter" && input.value.trim() && void set(input.value));
+    remove.onclick = () => void set("");
+    void show();
+    return this.row(
+      "Update access",
+      "Siakap's releases are private, so checking for and downloading updates needs your GitHub access token. Make one at github.com > Settings > Developer settings > Fine-grained tokens: Repository access: only Shaqqiem/siakap-term, and Repository permissions: Contents: Read-only. It's kept encrypted in your vault and only sent to GitHub, when you check or download.",
+      h("div", { class: "token-ctl" }, h("div", { class: "inline" }, input, save, remove), status),
+    );
   }
 
   /** Set by main.ts. */

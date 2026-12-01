@@ -4,6 +4,21 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.10.1] - 2026-12-01
+
+**Updates from private releases.**
+
+### New
+- Siakap's repository and releases are now private. **Settings → About → Update access** takes your GitHub access
+  token, so **Check for updates** and **Download and install** keep working. Make a fine-grained token on GitHub with
+  access to `Shaqqiem/siakap-term` only and **Contents: Read-only**. The token is kept encrypted in your vault, only
+  its last four characters are ever shown, and it's only sent to GitHub's API when you check or download.
+- Without a token (or with one that can't see the releases), Check for updates now says so instead of failing with
+  a general error.
+
+**Updating from 0.10.0:** 0.10.0 can't see private releases, so install 0.10.1 by hand once (get the setup.exe from
+the release page while logged in to GitHub). After that, add your token and updates work from the app again.
+
 ## [0.10.0] - 2026-11-30
 
 **Updates you can watch.**
@@ -584,6 +599,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.10.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.9...v0.10.0
 [0.9.9]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/Shaqqiem/siakap-term/compare/v0.9.7...v0.9.8

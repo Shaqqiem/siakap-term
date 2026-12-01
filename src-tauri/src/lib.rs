@@ -236,6 +236,8 @@ pub fn run() {
             commands::ssh_prompt_answer,
             commands::update_download,
             commands::update_install,
+            commands::update_token_status,
+            commands::update_token_set,
             commands::open_release_page,
             commands::term_log_start,
             commands::term_log_auto,

@@ -36,6 +36,25 @@ pub struct UpdateInfo {
     pub installer_url: Option<String>,
     pub installer_size: u64,
     pub sums_url: Option<String>,
+    /// The same two files through GitHub's API (needed while the releases are
+    /// private). Kept in the backend only.
+    #[serde(skip)]
+    pub installer_api: Option<String>,
+    #[serde(skip)]
+    pub sums_api: Option<String>,
+}
+
+/// GitHub's API address for this repository's release files.
+pub const ASSET_API: &str = "https://api.github.com/repos/Shaqqiem/siakap-term/releases/assets/";
+
+fn is_asset_api(url: &str) -> bool {
+    url.strip_prefix(ASSET_API)
+        .is_some_and(|id| !id.is_empty() && id.len() < 20 && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Does this look like a GitHub access token (classic or fine-grained)?
+pub fn is_token(t: &str) -> bool {
+    (20..=255).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn is_release_file(url: &str) -> bool {
@@ -90,8 +109,9 @@ pub fn parse_release(json: &str, current: &str) -> Result<UpdateInfo> {
         assets.iter().find_map(|a| {
             let name = a.get("name")?.as_str()?;
             let link = a.get("browser_download_url")?.as_str()?;
+            let api = a.get("url").and_then(|u| u.as_str()).filter(|u| is_asset_api(u)).map(String::from);
             (pred(name) && is_release_file(link))
-                .then(|| (link.to_string(), a.get("size").and_then(|s| s.as_u64()).unwrap_or(0)))
+                .then(|| (link.to_string(), a.get("size").and_then(|s| s.as_u64()).unwrap_or(0), api))
         })
     };
     let installer = asset(&|n: &str| n.ends_with("_x64-setup.exe"));
@@ -104,7 +124,9 @@ pub fn parse_release(json: &str, current: &str) -> Result<UpdateInfo> {
         published,
         notes,
         installer_size: installer.as_ref().map(|i| i.1).unwrap_or(0),
+        installer_api: installer.as_ref().and_then(|i| i.2.clone()),
         installer_url: installer.map(|i| i.0),
+        sums_api: sums.as_ref().and_then(|s| s.2.clone()),
         sums_url: sums.map(|s| s.0),
     })
 }
@@ -112,8 +134,8 @@ pub fn parse_release(json: &str, current: &str) -> Result<UpdateInfo> {
 /// Ask GitHub for the latest release. Uses the system's certificates and proxy.
 /// Installing from inside the app is Windows-only; elsewhere the user gets
 /// the release page.
-pub fn check(current: &str) -> Result<UpdateInfo> {
-    let mut info = check_any(current)?;
+pub fn check(current: &str, token: Option<&str>) -> Result<UpdateInfo> {
+    let mut info = check_any(current, token)?;
     if !cfg!(windows) {
         info.installer_url = None;
         info.installer_size = 0;
@@ -124,13 +146,32 @@ pub fn check(current: &str) -> Result<UpdateInfo> {
 /// Like [`check`], but keeps the Windows installer on every platform. Only for
 /// debug-build tests of the download and checksum steps.
 #[doc(hidden)]
-pub fn check_any(current: &str) -> Result<UpdateInfo> {
-    match agent(10).get(RELEASES_API).set("Accept", "application/vnd.github+json").call() {
+pub fn check_any(current: &str, token: Option<&str>) -> Result<UpdateInfo> {
+    let mut req = agent(10).get(RELEASES_API).set("Accept", "application/vnd.github+json");
+    if let Some(t) = token {
+        req = req.set("Authorization", &format!("Bearer {t}"));
+    }
+    match req.call() {
         Ok(resp) => {
             let body = resp.into_string().map_err(|_| CoreError::invalid("Couldn't read GitHub's answer."))?;
             parse_release(&body, current)
         }
-        Err(ureq::Error::Status(404, _)) => Err(CoreError::invalid("No published release was found.")),
+        // A private repository looks like no repository at all without a token.
+        Err(ureq::Error::Status(404, _)) if token.is_none() => Err(CoreError::invalid(
+            "Siakap's releases are private. Add your GitHub access token under Settings > About > Update access, then check again.",
+        )),
+        Err(ureq::Error::Status(404, _)) => Err(CoreError::invalid(
+            "Your GitHub access token can't see Siakap's releases. Check that it can read Shaqqiem/siakap-term (Contents: read-only), or ask the owner to add you.",
+        )),
+        Err(ureq::Error::Status(401, _)) if token.is_some() => Err(CoreError::invalid(
+            "GitHub didn't accept your access token (it may have expired). Add a new one under Settings > About > Update access.",
+        )),
+        Err(ureq::Error::Status(code, _)) if token.is_some() => {
+            Err(CoreError::invalid(format!("GitHub's update service answered {code}. Try again later.")))
+        }
+        Err(ureq::Error::Transport(_)) if token.is_some() => {
+            Err(CoreError::invalid("Couldn't reach GitHub. Check your internet connection or proxy."))
+        }
         // 403/429: GitHub's API allows only 60 anonymous requests an hour per
         // internet address, which a company network shares. The Releases page
         // isn't limited that way, so ask it instead.
@@ -204,6 +245,8 @@ pub fn check_via_web(current: &str) -> Result<UpdateInfo> {
         installer_url: Some(format!("{files}Siakap.Terminal_{latest}_x64-setup.exe")),
         installer_size: 0,
         sums_url: Some(format!("{files}SHA256SUMS.txt")),
+        installer_api: None,
+        sums_api: None,
         latest,
     })
 }
@@ -229,7 +272,12 @@ pub fn hash_listed(sums: &str, hash: &str) -> bool {
 /// Download the setup.exe into `dir` (streamed, size-limited), check its
 /// SHA-256 against the release's SHA256SUMS.txt, and return its path. A file
 /// that doesn't match is deleted.
-pub fn download_installer(info: &UpdateInfo, dir: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf> {
+pub fn download_installer(
+    info: &UpdateInfo,
+    dir: &Path,
+    token: Option<&str>,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<PathBuf> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
     let url = info
@@ -243,11 +291,42 @@ pub fn download_installer(info: &UpdateInfo, dir: &Path, progress: &mut dyn FnMu
         })?;
     let a = agent(60);
     let net = || CoreError::invalid("The download was interrupted. Check your connection and try again.");
+    // With a token (private releases), files come through GitHub's API: the
+    // token goes to api.github.com only, and GitHub's answer is a short-lived
+    // link to its file host, which is followed without the token.
+    let fetch = |public: &str, api: Option<&str>| -> Result<ureq::Response> {
+        let (Some(t), Some(api)) = (token, api.filter(|u| is_asset_api(u))) else {
+            return a.get(public).call().map_err(|_| net());
+        };
+        let no_redirects = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(15))
+            .timeout_read(Duration::from_secs(60))
+            .try_proxy_from_env(true)
+            .redirects(0)
+            .user_agent("Siakap-Terminal-update-check")
+            .build();
+        let resp = no_redirects
+            .get(api)
+            .set("Accept", "application/octet-stream")
+            .set("Authorization", &format!("Bearer {t}"))
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::Status(401 | 403 | 404, _) => CoreError::invalid(
+                    "GitHub didn't let your access token download the update. Check it under Settings > About > Update access.",
+                ),
+                _ => net(),
+            })?;
+        match resp.status() {
+            200 => Ok(resp),
+            300..=399 => {
+                let to = resp.header("Location").filter(|l| l.starts_with("https://")).ok_or_else(net)?.to_string();
+                a.get(&to).call().map_err(|_| net())
+            }
+            _ => Err(net()),
+        }
+    };
     // Checksums first (small).
-    let sums = a
-        .get(sums_url)
-        .call()
-        .map_err(|_| net())?
+    let sums = fetch(sums_url, info.sums_api.as_deref())?
         .into_string()
         .map_err(|_| CoreError::invalid("Couldn't read the checksum list."))?;
     if sums.len() > 64 * 1024 {
@@ -258,7 +337,7 @@ pub fn download_installer(info: &UpdateInfo, dir: &Path, progress: &mut dyn FnMu
     let path = dir.join(name);
     let _ = std::fs::remove_file(&path);
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
-    let resp = a.get(url).call().map_err(|_| net())?;
+    let resp = fetch(url, info.installer_api.as_deref())?;
     let total = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(info.installer_size);
     if total > MAX_INSTALLER {
         let _ = std::fs::remove_file(&path);
@@ -421,6 +500,22 @@ mod tests {
         assert_eq!(u.installer_size, 4_000_000);
         assert!(u.installer_url.unwrap().ends_with("_x64-setup.exe"));
         assert!(u.sums_url.unwrap().ends_with("SHA256SUMS.txt"));
+        assert_eq!(u.installer_api, None, "no API address in this answer");
+        let with_api = j.replace(
+            r#""name":"SHA256SUMS.txt","#,
+            r#""name":"SHA256SUMS.txt","url":"https://api.github.com/repos/Shaqqiem/siakap-term/releases/assets/816671191","#,
+        );
+        assert_eq!(
+            parse_release(&with_api, "0.7.0").unwrap().sums_api.as_deref(),
+            Some("https://api.github.com/repos/Shaqqiem/siakap-term/releases/assets/816671191")
+        );
+        let evil_api = with_api.replace("/releases/assets/816671191", "/releases/assets/1/../../x");
+        assert_eq!(parse_release(&evil_api, "0.7.0").unwrap().sums_api, None);
+        assert!(is_token("github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz"));
+        assert!(is_token("ghp_0123456789abcdefghijABCDEFGHIJ012345"));
+        assert!(
+            !is_token("short") && !is_token("ghp_has space in it 0123456789") && !is_token("ghp_x\nInjected: header")
+        );
         // Assets hosted anywhere else are ignored.
         let evil = j.replace(
             "https://github.com/Shaqqiem/siakap-term/releases/download/v0.8.0/Siakap",
@@ -437,10 +532,26 @@ mod tests {
     #[test]
     #[ignore]
     fn live_download() {
-        let u = check("0.0.1").unwrap();
+        let u = check("0.0.1", None).unwrap();
         let dir = std::env::temp_dir().join("siakap-update-test");
         let mut last = 0;
-        let p = download_installer(&u, &dir, &mut |d, _| last = d).unwrap();
+        let p = download_installer(&u, &dir, None, &mut |d, _| last = d).unwrap();
+        eprintln!("{} bytes -> {}", last, p.display());
+        assert!(p.exists() && last > 1_000_000);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Download through the API with a token (private releases):
+    /// `SIAKAP_TEST_GH_TOKEN=... cargo test -p siakap-core --lib update -- --ignored live_token`.
+    #[test]
+    #[ignore]
+    fn live_token_download() {
+        let t = std::env::var("SIAKAP_TEST_GH_TOKEN").unwrap();
+        let u = check_any("0.0.1", Some(&t)).unwrap();
+        assert!(u.installer_api.is_some() && u.sums_api.is_some(), "{u:?}");
+        let dir = std::env::temp_dir().join("siakap-update-token-test");
+        let mut last = 0;
+        let p = download_installer(&u, &dir, Some(&t), &mut |d, _| last = d).unwrap();
         eprintln!("{} bytes -> {}", last, p.display());
         assert!(p.exists() && last > 1_000_000);
         let _ = std::fs::remove_dir_all(dir);
@@ -474,7 +585,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_check() {
-        let u = check("0.0.1").unwrap();
+        let u = check("0.0.1", None).unwrap();
         eprintln!("{u:?}");
         assert!(u.newer && is_release_page(&u.url));
     }

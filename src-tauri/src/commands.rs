@@ -1531,7 +1531,8 @@ pub async fn update_check(st: State<'_, AppState>) -> Res<siakap_core::update::U
     };
     #[cfg(not(debug_assertions))]
     let check = siakap_core::update::check;
-    let info = tauri::async_runtime::spawn_blocking(move || check(&current))
+    let token = st.vault().data()?.github_token.clone();
+    let info = tauri::async_runtime::spawn_blocking(move || check(&current, token.as_deref()))
         .await
         .map_err(|e| CoreError::invalid(e.to_string()))??;
     *st.update.lock().unwrap_or_else(|e| e.into_inner()) = (Some(info.clone()), None);
@@ -1554,9 +1555,10 @@ pub async fn update_download(st: State<'_, AppState>, progress: Channel<serde_js
         return Err(CoreError::invalid("You already have the latest version."));
     }
     let dir = std::env::temp_dir().join("siakap-update");
+    let token = st.vault().data()?.github_token.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
         let mut last = 0u64;
-        siakap_core::update::download_installer(&info, &dir, &mut |done, total| {
+        siakap_core::update::download_installer(&info, &dir, token.as_deref(), &mut |done, total| {
             // About one message per percent.
             if total == 0 || done == total || done - last >= (total / 100).max(65_536) {
                 last = done;
@@ -1597,6 +1599,39 @@ pub fn update_install(app: tauri::AppHandle, st: State<'_, AppState>, anim: Stri
         std::thread::sleep(std::time::Duration::from_millis(300));
         app.exit(0);
     });
+    Ok(())
+}
+
+/// Is a GitHub access token saved for updates? Only its last four characters
+/// are ever shown.
+#[tauri::command]
+pub fn update_token_status(st: State<'_, AppState>) -> Res<Option<String>> {
+    st.ensure_unlocked()?;
+    Ok(st
+        .vault()
+        .data()?
+        .github_token
+        .as_deref()
+        .map(|t| t.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()))
+}
+
+/// Save (or with an empty token, remove) the GitHub access token used to
+/// check for and download updates while the releases are private.
+#[tauri::command]
+pub fn update_token_set(st: State<'_, AppState>, token: String) -> Res<()> {
+    st.ensure_unlocked()?;
+    let token = token.trim().to_string();
+    if !token.is_empty() && !siakap_core::update::is_token(&token) {
+        return Err(CoreError::invalid(
+            "That doesn't look like a GitHub access token. It starts with github_pat_ or ghp_ and has no spaces.",
+        ));
+    }
+    st.vault().update(|d| {
+        d.github_token = (!token.is_empty()).then_some(token);
+        Ok(())
+    })?;
+    // A different token may see different releases: check again first.
+    *st.update.lock().unwrap_or_else(|e| e.into_inner()) = (None, None);
     Ok(())
 }
 

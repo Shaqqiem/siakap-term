@@ -378,6 +378,9 @@ export const api = {
     invoke<{ current: string; latest: string; newer: boolean; url: string; published: string; notes: string; installerUrl: string | null; installerSize: number }>("update_check"),
   updateDownload: (progress: Channel<{ done: number; total: number }>) => invoke<string>("update_download", { progress }),
   updateInstall: (anim: string) => invoke<void>("update_install", { anim }),
+  /** The last four characters of the saved GitHub token, or null. */
+  updateTokenStatus: () => invoke<string | null>("update_token_status"),
+  updateTokenSet: (token: string) => invoke<void>("update_token_set", { token }),
   openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
   wallpaperPick: (target: "app" | "term") => invoke<boolean>("wallpaper_pick", { target }),
   wallpaperGet: (target: "app" | "term") => invoke<string | null>("wallpaper_get", { target }),
