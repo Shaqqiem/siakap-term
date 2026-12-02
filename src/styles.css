@@ -670,3 +670,11 @@ button.danger.armed { animation: warn-armed .9s ease-in-out infinite alternate; 
 #btn-security-key[data-key-state="na"] span { opacity: .6; }
 @keyframes key-amber { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
 :root[data-anim="off"] #btn-security-key[data-key-state="off"] svg { animation: none; }
+
+/* ---- "Scroll down" when scrolled up in a terminal */
+.scroll-down { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 6; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px 6px 10px; border-radius: 999px; background: color-mix(in srgb, var(--bg2) 92%, transparent); border: 1px solid var(--line); color: var(--fg); font-size: 12.5px; box-shadow: 0 4px 14px rgba(0,0,0,.35); cursor: pointer; }
+.scroll-down.hidden { display: none; }
+.scroll-down:hover { border-color: var(--accent); }
+.scroll-down.new { border-color: var(--accent); color: var(--accent); }
+.scroll-down .icon, .scroll-down svg { width: 15px; height: 15px; }
+textarea.paste-edit { width: 100%; min-height: 90px; max-height: 50vh; resize: vertical; white-space: pre; overflow: auto; }

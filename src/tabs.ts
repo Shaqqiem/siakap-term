@@ -414,6 +414,29 @@ export class TabManager {
         this.reconnectPane(pane);
       }
     });
+    // Scrolled up to read: new output keeps the view where it is, and a
+    // "Scroll down" button goes back to the bottom (which follows again).
+    const down = h("button", { class: "scroll-down hidden", title: "Go to the newest output and follow it" }, icon("chevron-down"), "Scroll down");
+    down.addEventListener("mousedown", (e) => e.preventDefault());
+    down.addEventListener("click", () => {
+      term.scrollToBottom();
+      term.focus();
+    });
+    el.append(down);
+    let unseen = false;
+    const syncDown = () => {
+      const b = term.buffer.active;
+      const up = b.viewportY < b.baseY;
+      if (!up) unseen = false;
+      down.classList.toggle("hidden", !up);
+      down.classList.toggle("new", up && unseen);
+    };
+    term.onScroll(syncDown);
+    term.onWriteParsed(() => {
+      const b = term.buffer.active;
+      if (b.viewportY < b.baseY) unseen = true;
+      syncDown();
+    });
     term.onBell(() => this.bell(pane));
     term.onTitleChange((t) => {
       pane.programTitle = t.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80) || undefined;
@@ -772,20 +795,53 @@ export class TabManager {
     return this.settings?.trimCopyWhitespace === false ? sel : sel.replace(/[ \t]+$/gm, "");
   }
 
+  /** Show a multi-line paste so it can be checked and edited. Enter pastes, Shift+Enter adds a line. */
+  private pasteReview(pane: Pane, text: string): Promise<string | null> {
+    const original = text.replace(/\r\n|\r/g, "\n");
+    return modal<string | null>(
+      "Paste these lines?",
+      (close) => {
+        const lines = () => box.value.split("\n").length;
+        const box = h("textarea", { class: "mono paste-edit", spellcheck: "false", "data-f": "paste-text", rows: String(Math.min(16, Math.max(4, original.split("\n").length + 1))) }) as HTMLTextAreaElement;
+        box.value = original;
+        const count = h("span", {}, "");
+        const showCount = () => (count.textContent = `${lines()} line${lines() === 1 ? "" : "s"}. Each line break can run a command.`);
+        showCount();
+        const done = () => {
+          if (pane.status === "closed" || pane.disposed) return close(null);
+          // Unchanged: send exactly what was copied.
+          close(box.value === original ? text : box.value);
+        };
+        box.addEventListener("input", showCount);
+        box.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            done();
+          }
+        });
+        return {
+          body: h(
+            "div",
+            { class: "form" },
+            h("p", { class: "muted small" }, count, ` Change anything you need first. Enter pastes, Shift+Enter adds a new line. Pastes into ${pane.title}.`),
+            box,
+          ),
+          actions: [h("button", { "data-f": "paste-cancel", onclick: () => close(null) }, "Cancel"), h("button", { class: "primary", "data-f": "paste-ok", onclick: done }, "Paste")],
+          focus: box,
+        };
+      },
+      { wide: true, dismissValue: null },
+    );
+  }
+
   async guardedPaste(pane: Pane, text: string) {
     if (!text || pane.status === "closed") return;
     // A single line copied with its line break would run at once: drop the break.
     if (this.settings?.trimPasteNewline !== false && /^[^\r\n]*(\r?\n)+$/.test(text)) text = text.replace(/(\r?\n)+$/, "");
     if (this.settings.confirmMultilinePaste && /[\r\n]/.test(text)) {
-      const lines = text.split(/\r\n|\r|\n/);
-      const preview = h("pre", { class: "paste-preview" }, lines.slice(0, 30).join("\n") + (lines.length > 30 ? `\n... and ${lines.length - 30} more lines` : ""));
-      const ok = await confirmDialog(
-        "Paste multiple lines?",
-        h("div", {}, h("p", {}, `The clipboard contains ${lines.length} lines. Each line break may run a command.`), preview),
-        "Paste",
-        { danger: true },
-      );
-      if (!ok) return;
+      const edited = await this.pasteReview(pane, text);
+      if (edited === null) return;
+      text = edited;
     }
     pane.term.paste(text);
     pane.term.focus();

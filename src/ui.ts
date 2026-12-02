@@ -89,6 +89,9 @@ export function modal<T>(
     backdrop.append(box);
     backdrop.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        // preventDefault too: otherwise the Esc can reach the terminal that
+        // gets the focus back, and eat the next key typed there.
+        e.preventDefault();
         e.stopPropagation();
         close(opts.dismissValue as T);
       }

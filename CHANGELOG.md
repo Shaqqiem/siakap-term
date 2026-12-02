@@ -4,6 +4,21 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.11.6] - 2026-12-02
+
+### New
+- **Edit a multi-line paste before it goes in.** Pasting more than one line now shows the text in a box you can
+  change: fix a line, remove one, add one. **Enter** pastes, **Shift+Enter** adds a new line, **Esc** cancels.
+- **Scroll down button.** Scroll up while a command is still printing and the view stays where you are instead of
+  jumping to the bottom. A **Scroll down** button shows at the bottom of the terminal (highlighted when new lines
+  have arrived); click it to go to the newest output and follow it again.
+- **Enter runs a macro from its review window.** In the window that lets you check or edit a macro before it runs,
+  **Enter** now runs it; **Shift+Enter** adds a new line.
+
+### Fixed
+- Closing a dialog with Esc no longer sends the Esc to the terminal behind it (it could swallow the next key you
+  typed there).
+
 ## [0.11.5] - 2026-12-02
 
 ### Fixed

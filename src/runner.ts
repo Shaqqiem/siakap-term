@@ -235,6 +235,13 @@ export class MacroRunner {
         preview.value = m.script;
         let previewEdited = false;
         preview.addEventListener("input", () => (previewEdited = true));
+        // Enter runs (Shift+Enter adds a line when the commands can be edited).
+        preview.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) {
+            e.preventDefault();
+            submit();
+          }
+        });
         const update = () => {
           if (previewEdited) return; // keep the user's own edits
           preview.value = fill(m.script, Object.fromEntries(fields.filter(([, f]) => f.value).map(([n, f]) => [n, f.value])));
@@ -270,7 +277,7 @@ export class MacroRunner {
         }
         const hint = names.length
           ? `Enter the value${names.length > 1 ? "s" : ""}, then click Run or press Enter. Runs in ${pane.title}.`
-          : `Change anything you need for this run. Nothing is sent until you click Run, and your saved macro stays unchanged. Runs in ${pane.title}.`;
+          : `Change anything you need for this run (Shift+Enter adds a line). Press Enter or click Run to send; your saved macro stays unchanged. Runs in ${pane.title}.`;
         return {
           body: h(
             "div",

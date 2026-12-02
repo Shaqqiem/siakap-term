@@ -124,8 +124,8 @@ is never searched. Every usbipd call has a time limit, and its output is validat
 identity, client address, consistent states, no repeated bus ids). The security key action re-checks that the chosen
 device is still the same one before it runs, and never asks for administrator rights.
 
-**Pasting.** Pasting text that contains line breaks shows you the text and asks before sending it, whichever way you
-paste: right-click, the menu, or `Ctrl+Shift+V`. Pasted text that is a single line is typed but not run, because
+**Pasting.** Pasting text that contains line breaks shows you the text (which you can edit) and asks before sending
+it, whichever way you paste: right-click, the menu, `Ctrl+V` or `Ctrl+Shift+V`. Pasted text that is a single line is typed but not run, because
 nothing presses Enter for you. Right-click pastes by default (it copies instead when text is selected); turn it off
 under Settings > Look if you'd rather get a menu.
 

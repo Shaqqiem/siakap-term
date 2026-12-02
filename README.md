@@ -198,8 +198,11 @@ master password**.
 | Stop a running macro | `Esc`, or the Stop button in the macro bar |
 | Hide the side panel | Click the active icon in the left rail, or double-click the panel edge |
 
-When the clipboard contains more than one line, the app shows what's about to be pasted and asks first. You can turn
-this off in Settings, but I'd leave it on.
+When the clipboard contains more than one line, the app shows what's about to be pasted in a box you can edit first.
+Enter pastes, Shift+Enter adds a line, Esc cancels. You can turn this off in Settings, but I'd leave it on.
+
+Scroll up to read earlier output and the view stays where you put it while new lines keep arriving. A **Scroll down**
+button appears at the bottom of the terminal; click it to jump to the newest output and follow it again.
 
 ### Writing macros
 

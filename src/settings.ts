@@ -805,7 +805,7 @@ export class SettingsPanel {
     return [
       this.toggle("rightClickPaste", "Right-click pastes", "With text selected, right-click copies it instead. Shift+right-click shows the menu."),
       this.toggle("copyOnSelect", "Copy as soon as text is selected"),
-      this.toggle("confirmMultilinePaste", "Ask before pasting more than one line", "Each line break can run a command, so Siakap shows the text first."),
+      this.toggle("confirmMultilinePaste", "Review before pasting more than one line", "Each line break can run a command, so Siakap shows the text first and lets you edit it. Enter pastes."),
       this.toggle("trimPasteNewline", "Don't run a single pasted line by itself", "Removes the line break at the end of one copied line, so you can check it before pressing Enter."),
       this.toggle("trimCopyWhitespace", "Remove spaces at the ends of copied lines"),
     ];
