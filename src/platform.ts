@@ -31,3 +31,16 @@ export function keyButtonVisible(windows: boolean, mode: string | undefined, ava
   if (mode === "always") return true;
   return !!avail && avail.usbipd && avail.wsl;
 }
+
+/**
+ * The Key button's colour: "on" (green) = a key is attached to WSL, "off"
+ * (amber) = a key is plugged in but on Windows, "na" (grey) = no key found,
+ * or usbipd-win / WSL missing. "" while not known yet.
+ */
+export function keyState(usable: boolean, presence: { connected: boolean; attached: boolean } | null): { state: "on" | "off" | "na" | ""; title: string } {
+  if (!usable) return { state: "na", title: "Security key: not available here (needs usbipd-win and WSL)" };
+  if (!presence) return { state: "", title: "Move your security key between Windows and WSL (usbipd)" };
+  if (presence.attached) return { state: "on", title: "Security key: attached to WSL. Click to detach it back to Windows." };
+  if (presence.connected) return { state: "off", title: "Security key: on Windows, not attached to WSL. Click to attach it." };
+  return { state: "na", title: "Security key: none found. Plug it in." };
+}

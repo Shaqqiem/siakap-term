@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keyButtonVisible } from "./platform.ts";
+import { keyButtonVisible, keyState } from "./platform.ts";
 
 test("the Key button shows only where it can work", () => {
   const both = { usbipd: true, wsl: true };
@@ -12,4 +12,12 @@ test("the Key button shows only where it can work", () => {
   assert.equal(keyButtonVisible(true, "always", { usbipd: false, wsl: false }), true);
   assert.equal(keyButtonVisible(true, "never", both), false);
   assert.equal(keyButtonVisible(false, "always", both), false, "never on Mac or Linux");
+});
+
+test("Key button colour follows where the key is", () => {
+  assert.equal(keyState(true, { connected: true, attached: true }).state, "on", "attached to WSL: green");
+  assert.equal(keyState(true, { connected: true, attached: false }).state, "off", "on Windows: amber");
+  assert.equal(keyState(true, { connected: false, attached: false }).state, "na", "no key: grey");
+  assert.equal(keyState(false, { connected: true, attached: true }).state, "na", "no usbipd / WSL: grey");
+  assert.equal(keyState(true, null).state, "", "not known yet");
 });

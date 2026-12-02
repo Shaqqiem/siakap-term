@@ -1,6 +1,6 @@
 import "./styles.css";
 import { buildFishing } from "./fishing";
-import { isMac, isWindows, keyButtonVisible } from "./platform";
+import { isMac, isWindows, keyButtonVisible, keyState } from "./platform";
 import { actionFor, setCustomKeys } from "./keys";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
@@ -37,18 +37,10 @@ let keyPresence: KeyPresence | null = null;
 function updateKeyButton() {
   const btn = $("btn-security-key");
   btn.classList.toggle("hidden", !keyButtonVisible(isWindows, tabs.settings?.keyButton, keyAvail));
-  // Its glow: green = a key is connected, amber = none found, grey = can't be used here.
-  const usable = isWindows && !!keyAvail?.usbipd && !!keyAvail?.wsl;
-  const state = !usable ? "na" : !keyPresence ? "" : keyPresence.connected ? "on" : "off";
-  btn.dataset.keyState = state;
-  btn.title =
-    state === "na"
-      ? "Security key: not available here (needs usbipd-win and WSL)"
-      : state === "on"
-        ? `Security key: connected${keyPresence?.attached ? ", attached to WSL" : ""}. Click to move it between Windows and WSL.`
-        : state === "off"
-          ? "Security key: not detected. Plug it in."
-          : "Move your security key between Windows and WSL (usbipd)";
+  // Its glow: green = attached to WSL, amber = plugged in but on Windows, grey = no key / can't be used here.
+  const k = keyState(isWindows && !!keyAvail?.usbipd && !!keyAvail?.wsl, keyPresence);
+  btn.dataset.keyState = k.state;
+  btn.title = k.title;
 }
 async function refreshKeyAvailability() {
   if (isWindows) {
@@ -1108,6 +1100,9 @@ $("btn-security-key").addEventListener("click", async () => {
   } finally {
     keyBusy = false;
     btn.classList.remove("busy");
+    // The watcher has just looked again: show the new state straight away.
+    keyPresence = (await api.securityKeyPresence().catch(() => null)) ?? keyPresence;
+    updateKeyButton();
   }
 });
 

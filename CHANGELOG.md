@@ -4,6 +4,14 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.11.4] - 2026-12-02
+
+### Fixed
+- **The Key button's colour now follows the key between Windows and WSL:** **green** when it's attached to WSL,
+  **amber** when it's plugged in but on Windows, **grey** when no key is found (or usbipd-win / WSL is missing). In
+  0.11.3 it stayed green whenever a key was plugged in. It also changes straight after you use the Key button, and
+  within about 12 seconds when another tool attaches or detaches the key.
+
 ## [0.11.3] - 2026-12-02
 
 ### New
@@ -646,6 +654,7 @@ First release.
 - An encrypted vault for sessions, macros, known hosts and saved passwords.
 - Siakap-style macros, an SFTP panel and a security key button for WSL.
 
+[0.11.4]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/Shaqqiem/siakap-term/compare/v0.11.0...v0.11.1
