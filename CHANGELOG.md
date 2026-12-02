@@ -4,6 +4,17 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.11.5] - 2026-12-02
+
+### Fixed
+- **Long pastes into a serial console no longer get cut off.** Siakap used to send a paste to the COM port all at
+  once; switches, routers and boards without flow control dropped what they couldn't take in, so a script pasted
+  into vim (or a config pasted into a router) arrived with lines missing. Pastes and macros now go out no faster
+  than the port's speed, with a short pause after each line. Typing is unchanged.
+- New settings in **Settings > Connections > Serial consoles**: *Pause after each line when pasting* (25 ms by
+  default; raise it if a slow device still loses text) and *Pause after each character* (0 by default, for very
+  slow devices).
+
 ## [0.11.4] - 2026-12-02
 
 ### Fixed

@@ -185,6 +185,8 @@ export interface Settings {
   keyButton: "auto" | "always" | "never";
   /** "random" or an id from src/anim/ids.json. */
   updateAnimation: string;
+  serialLineDelayMs: number;
+  serialCharDelayMs: number;
   /** Shortcuts changed by the user (action id -> keys, "" = none). */
   keybindings: Record<string, string>;
   startMaximized: boolean;

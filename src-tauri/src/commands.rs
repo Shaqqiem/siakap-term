@@ -799,6 +799,7 @@ pub fn settings_save(st: State<'_, AppState>, settings: Settings) -> Res<Setting
         d.settings = s.clone();
         Ok(())
     })?;
+    siakap_core::serial::set_pacing(s.serial_line_delay_ms, s.serial_char_delay_ms);
     Ok(s)
 }
 
@@ -1119,6 +1120,11 @@ pub async fn serial_ports_list(st: State<'_, AppState>) -> Res<SerialPortsView> 
 #[tauri::command]
 pub async fn term_open_serial(st: State<'_, AppState>, config: SerialConfig, channel: Channel<TermOut>) -> Res<u32> {
     st.ensure_unlocked()?;
+    {
+        let v = st.vault();
+        let s = &v.data()?.settings;
+        siakap_core::serial::set_pacing(s.serial_line_delay_ms, s.serial_char_delay_ms);
+    }
     let log = LogSlot::default();
     let sink = sink_for(channel, log.clone());
     let t = tauri::async_runtime::spawn_blocking(move || SerialTerm::open(&config, sink))

@@ -59,7 +59,8 @@ It runs on Linux too (build it from source).
 - **Serial consoles.** Connect to switches, routers and other devices over a COM port, like you would in PuTTY or
   MobaXterm. Ports are detected automatically (plug in a USB console cable and it shows up), the speed is picked
   from a dropdown (9600 by default, up to 921600, or a custom rate), and data bits, parity, stop bits and flow
-  control can be changed. `Ctrl+Shift+B` sends a break for password recovery.
+  control can be changed. `Ctrl+Shift+B` sends a break for password recovery. Pastes and macros are paced to the
+  port's speed with a short pause after each line, so long pastes aren't cut off (Settings > Connections).
 - **SFTP.** The side panel follows whichever SSH tab is focused and reuses its connection. Browse, create folders,
   rename, delete, download and upload with the native file dialogs, or drag files onto the panel. Whole folders
   upload, download and delete too (links inside are never followed). Transfers stream in

@@ -504,6 +504,10 @@ pub struct Settings {
     /// The animation shown while an update installs: "random" or one of
     /// `update::ANIMATIONS`.
     pub update_animation: String,
+    /// Serial consoles: pause after each line of a paste or macro (ms), and
+    /// after each character (ms, 0 = off). Devices drop input sent too fast.
+    pub serial_line_delay_ms: u32,
+    pub serial_char_delay_ms: u32,
     /// Keyboard shortcuts changed by the user: action id -> keys such as
     /// "Ctrl+Shift+T" ("" = no shortcut). Actions not listed use their defaults.
     pub keybindings: BTreeMap<String, String>,
@@ -632,6 +636,8 @@ impl Default for Settings {
             touch_wsl: true,
             key_button: "auto".into(),
             update_animation: "random".into(),
+            serial_line_delay_ms: 25,
+            serial_char_delay_ms: 0,
             keybindings: BTreeMap::new(),
             start_maximized: false,
             ssh_keepalive_secs: 30,
@@ -769,6 +775,8 @@ impl Settings {
         pick(&mut self.font_weight, &["300", "normal", "500", "bold"], "normal");
         pick(&mut self.cursor_inactive, &["outline", "block", "bar", "underline", "none"], "outline");
         pick(&mut self.new_tab_position, &["end", "next"], "end");
+        self.serial_line_delay_ms = self.serial_line_delay_ms.min(1000);
+        self.serial_char_delay_ms = self.serial_char_delay_ms.min(100);
         self.keybindings.retain(|id, keys| {
             id.len() <= 24
                 && id.bytes().all(|b| b.is_ascii_alphabetic())

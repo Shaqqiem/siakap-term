@@ -766,6 +766,9 @@ export class SettingsPanel {
       this.sub("New SSH sessions"),
       this.textSetting("defaultSshUser", "Default username", "Filled in when you add a server.", "e.g. admin"),
       this.number("defaultSshPort", "Default port", "", 1, 65535, 1),
+      this.sub("Serial consoles"),
+      this.number("serialLineDelayMs", "Pause after each line when pasting", "Pastes and macros go no faster than the line's speed, with this pause after each line, so the device doesn't drop characters (a long paste into vim or a router getting cut off). Raise it if text still goes missing.", 0, 1000, 5, "ms"),
+      this.number("serialCharDelayMs", "Pause after each character", "For very slow devices only. Usually 0.", 0, 100, 1, "ms"),
     ];
   }
 

@@ -1,7 +1,7 @@
 //! Serial consoles (COM ports): port discovery and an interactive terminal.
 
-use std::io::{ErrorKind, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::io::{ErrorKind, Read, Write};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -242,7 +242,7 @@ impl SerialTerm {
             })
             .map_err(CoreError::from)?;
         let out = port.try_clone().map_err(|e| CoreError::Io { message: format!("Could not open {path}: {e}") })?;
-        let queue = crate::pty::QueuedWriter::new(Box::new(out), "serial-writer")?;
+        let queue = crate::pty::QueuedWriter::new(Box::new(Paced { inner: out, baud: cfg.baud }), "serial-writer")?;
         Ok(Self { writer: Mutex::new(port), queue, closed })
     }
 
@@ -270,6 +270,77 @@ impl SerialTerm {
 impl Drop for SerialTerm {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+/// Pacing for pastes and macros on serial lines (Settings > Connections):
+/// a pause after each line and, optionally, after each character, in ms.
+static LINE_DELAY_MS: AtomicU32 = AtomicU32::new(25);
+static CHAR_DELAY_MS: AtomicU32 = AtomicU32::new(0);
+
+/// Set from Settings (applies to open consoles at once).
+pub fn set_pacing(line_ms: u32, char_ms: u32) {
+    LINE_DELAY_MS.store(line_ms.min(1000), Ordering::Relaxed);
+    CHAR_DELAY_MS.store(char_ms.min(100), Ordering::Relaxed);
+}
+
+/// Sends to the port no faster than the line runs, and pauses after each line
+/// of a paste: a device has a small input buffer and usually no flow control,
+/// so a long paste sent at once loses characters (vim, router CLIs).
+struct Paced<W: Write> {
+    inner: W,
+    baud: u32,
+}
+
+impl<W: Write> Paced<W> {
+    fn send(&mut self, chunk: &[u8]) -> std::io::Result<()> {
+        self.inner.write_all(chunk)?;
+        self.inner.flush()?;
+        // About 10 bits per byte on the wire.
+        let secs = chunk.len() as f64 * 10.0 / f64::from(self.baud.max(50));
+        if chunk.len() > 1 {
+            std::thread::sleep(Duration::from_secs_f64(secs));
+        }
+        Ok(())
+    }
+}
+
+impl<W: Write> Write for Paced<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // A single keystroke goes straight out.
+        if buf.len() <= 1 {
+            self.inner.write_all(buf)?;
+            return Ok(buf.len());
+        }
+        let line = Duration::from_millis(u64::from(LINE_DELAY_MS.load(Ordering::Relaxed)));
+        let ch = Duration::from_millis(u64::from(CHAR_DELAY_MS.load(Ordering::Relaxed)));
+        let ends_line = |i: usize| buf[i] == b'\n' || (buf[i] == b'\r' && buf.get(i + 1) != Some(&b'\n'));
+        if !ch.is_zero() {
+            for i in 0..buf.len() {
+                self.inner.write_all(&buf[i..=i])?;
+                self.inner.flush()?;
+                std::thread::sleep(if ends_line(i) { ch + line } else { ch });
+            }
+            return Ok(buf.len());
+        }
+        let mut start = 0;
+        for i in 0..buf.len() {
+            let eol = ends_line(i);
+            if eol || i + 1 - start >= 32 {
+                self.send(&buf[start..=i])?;
+                start = i + 1;
+                if eol && !line.is_zero() {
+                    std::thread::sleep(line);
+                }
+            }
+        }
+        if start < buf.len() {
+            self.send(&buf[start..])?;
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -309,6 +380,37 @@ mod tests {
             assert!(validate_port("/etc/passwd").is_err());
             assert!(validate_port("/dev/../etc/passwd").is_err());
         }
+    }
+
+    #[test]
+    fn pastes_are_paced_by_line() {
+        #[derive(Default)]
+        struct Rec(Vec<(std::time::Instant, Vec<u8>)>);
+        impl Write for Rec {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.push((std::time::Instant::now(), b.to_vec()));
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        set_pacing(40, 0);
+        let mut p = Paced { inner: Rec::default(), baud: 115200 };
+        let start = std::time::Instant::now();
+        p.write_all(b"line one\rline two\r\nthree").unwrap();
+        let parts: Vec<&[u8]> = p.inner.0.iter().map(|(_, b)| b.as_slice()).collect();
+        assert_eq!(parts, [&b"line one\r"[..], b"line two\r\n", b"three"], "split after each line (CRLF is one)");
+        assert!(start.elapsed() >= Duration::from_millis(80), "a pause after each of the two lines");
+        // A keystroke isn't held up.
+        let t = std::time::Instant::now();
+        p.write_all(b"\r").unwrap();
+        assert!(t.elapsed() < Duration::from_millis(20));
+        // Long lines go out in pieces of at most 32 bytes.
+        p.inner.0.clear();
+        p.write_all(&[b'x'; 100]).unwrap();
+        assert!(p.inner.0.iter().all(|(_, b)| b.len() <= 32) && p.inner.0.len() == 4);
+        set_pacing(25, 0);
     }
 
     #[test]
