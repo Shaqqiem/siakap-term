@@ -1,5 +1,7 @@
+import { matchesSearch } from "./searchmatch";
 // Settings, shown as its own tab: a section list on the left (with search) and
 // compact rows on the right. Every change is saved straight away.
+import { SaveQueue } from "./savequeue";
 import { isMac, isWindows } from "./platform";
 import { icon, iconPackFor, iconVariant, type IconPack } from "./icons";
 
@@ -45,7 +47,20 @@ export class SettingsPanel {
   readonly el = h("div", { id: "panel-settings", class: "settings-page" });
   private s!: Settings;
   private saveTimer = 0;
-  private status = h("span", { class: "save-status muted small" });
+  private saves = new SaveQueue();
+  private revision = 0;
+  private generation = 0;
+  private pending = false;
+
+  cancelPending() {
+    window.clearTimeout(this.saveTimer);
+    this.generation++;
+    this.revision++;
+    this.pending = false;
+    this.history = [];
+    this.opened = null;
+  }
+  private status = h("span", { class: "save-status muted small", role: "status" });
   private query = "";
   /** Which collapsible lists are open (kept across redraws). */
   private folds: Record<string, boolean> = {};
@@ -103,15 +118,27 @@ export class SettingsPanel {
     this.onSaved(this.s); // apply at once (theme, fonts, ...)
     window.clearTimeout(this.saveTimer);
     this.status.textContent = "Saving...";
-    this.saveTimer = window.setTimeout(async () => {
-      try {
-        this.s = await api.settingsSave(this.s);
-        this.onSaved(this.s);
-        this.status.textContent = "All changes saved";
-      } catch (e) {
-        this.status.textContent = "";
-        toast(messageOf(e), "error");
-      }
+    const revision = ++this.revision;
+    const generation = this.generation;
+    const snapshot = this.s;
+    this.pending = true;
+    this.saveTimer = window.setTimeout(() => {
+      void this.saves.run(async () => {
+        if (generation !== this.generation || revision !== this.revision) return;
+        try {
+          const saved = await api.settingsSave(snapshot);
+          if (generation !== this.generation || revision !== this.revision) return;
+          this.s = saved;
+          this.onSaved(saved);
+          this.status.textContent = "All changes saved";
+        } catch (e) {
+          if (generation !== this.generation || revision !== this.revision) return;
+          this.status.textContent = "Changes not saved";
+          toast(messageOf(e), "error");
+        } finally {
+          if (generation === this.generation && revision === this.revision) this.pending = false;
+        }
+      });
     }, 300);
     if (rerender) void this.render(true);
   }
@@ -202,24 +229,30 @@ export class SettingsPanel {
 
   async render(keepScroll = false) {
     const el = this.el;
+    const generation = this.generation;
+    const revision = this.revision;
     let hosts: KnownHost[];
     let shells: ShellInfo[];
     let sessions: RedactedSession[];
     let vs: Awaited<ReturnType<typeof api.vaultStatus>>;
     try {
       // A redraw after a change keeps the settings being edited (a save may still be pending).
-      const fresh = keepScroll && this.s ? Promise.resolve(this.s) : api.settingsGet();
-      [this.s, hosts, shells, { sessions }, vs] = await Promise.all([fresh, api.knownHostsList(), api.shellsList(), api.sessionsList(), api.vaultStatus()]);
+      const fresh = (keepScroll || this.pending) && this.s ? Promise.resolve(this.s) : api.settingsGet();
+      let loaded: Settings;
+      [loaded, hosts, shells, { sessions }, vs] = await Promise.all([fresh, api.knownHostsList(), api.shellsList(), api.sessionsList(), api.vaultStatus()]);
+      if (generation !== this.generation) return;
+      if (revision === this.revision) this.s = loaded;
       if (!keepScroll) {
         // A fresh open of Settings: this is what "Revert all" goes back to.
         this.opened = this.s;
         this.history = [];
       }
     } catch (e) {
-      el.replaceChildren(h("p", { class: "error" }, messageOf(e)));
+      if (generation === this.generation) el.replaceChildren(h("p", { class: "error" }, messageOf(e)));
       return;
     }
     fontCache ??= await api.fontsList().catch(() => []);
+    if (generation !== this.generation) return;
     const scroller = el.querySelector(".settings-body") as HTMLElement | null;
     const top = keepScroll && scroller ? scroller.scrollTop : 0;
 
@@ -261,30 +294,36 @@ export class SettingsPanel {
         h("button", { class: "set-nav-item", "data-target": sec.id, onclick: () => card.scrollIntoView({ behavior: "smooth", block: "start" }) }, icon(sec.icon, 15), h("span", {}, sec.title)),
       );
     }
-    const empty = h("p", { class: "muted set-empty hidden" }, "No setting matches your search.");
+    const empty = h("p", { class: "muted set-empty hidden", role: "status" }, "No setting matches your search.");
     body.append(empty);
 
-    const search = h("input", { type: "search", class: "set-search", placeholder: "Search settings", spellcheck: "false", value: this.query }) as HTMLInputElement;
+    const search = h("input", { type: "search", class: "set-search", placeholder: "Search settings", "aria-label": "Search settings", spellcheck: "false", value: this.query }) as HTMLInputElement;
     const filter = () => {
       this.query = search.value;
       const q = search.value.trim().toLowerCase();
       let any = false;
       body.querySelectorAll<HTMLElement>(".set-section").forEach((sec) => {
         let shown = 0;
+        const heading = sec.querySelector("h2")?.textContent ?? "";
         sec.querySelectorAll<HTMLElement>("[data-search]").forEach((r) => {
-          const hit = !q || (r.dataset.search ?? "").includes(q) || (sec.querySelector("h2")?.textContent ?? "").toLowerCase().includes(q);
+          const hit = matchesSearch(q, r.dataset.search ?? "", heading);
           r.classList.toggle("hidden", !hit);
           if (hit) shown++;
         });
         const blocks = sec.querySelectorAll(".set-block");
-        blocks.forEach((b) => b.classList.toggle("hidden", !!q && !(sec.querySelector("h2")?.textContent ?? "").toLowerCase().includes(q)));
+        blocks.forEach((b) => {
+          if (!b.hasAttribute("data-search")) b.classList.toggle("hidden", !matchesSearch(q, heading));
+        });
         const visible = shown > 0 || (!q && blocks.length > 0);
         sec.classList.toggle("hidden", !visible);
         nav.querySelector<HTMLElement>(`[data-target="${sec.dataset.section}"]`)?.classList.toggle("dim", !visible);
         any ||= visible;
       });
       body.querySelectorAll<HTMLDetailsElement>("details.set-fold").forEach((d) => {
-        if (q && d.querySelector("[data-search]:not(summary):not(.hidden)")) d.open = true;
+        if (q && d.querySelector("[data-search]:not(summary):not(.hidden)")) {
+          d.open = true;
+          d.querySelector("summary")?.classList.remove("hidden");
+        }
       });
       empty.textContent = searchEgg(q, accentOf(this.s)) ? "No setting by that name, but here's one swimming past." : "No setting matches your search.";
       empty.classList.toggle("hidden", any);
@@ -413,7 +452,7 @@ export class SettingsPanel {
       editor,
       ...this.styleAndMotion(),
       this.sub("Interface"),
-      this.toggle("appSkin", "Colour the whole app with the theme", "Panels, tabs, menus and dialogs take the theme's colours too. A light theme gives a light app."),
+      this.toggle("appSkin", "Colour the whole app with the theme", "Panels, tabs, menus and dialogs take the theme's colours too. App colours are adjusted for readability without changing terminal colours."),
       this.toggle("themeIcon", "Match the app icon to the theme", "The icon in the taskbar and title uses the theme's colours while Siakap runs."),
       this.choice("uiScale", "Interface size", "Makes menus, panels and tabs bigger or smaller. Terminal text has its own size under Terminal.", [["90", "Small (90%)"], ["100", "Normal"], ["110", "Large (110%)"], ["125", "Larger (125%)"], ["150", "Largest (150%)"]], (v) => Number(v)),
       this.toggle("railLabels", "Show labels under the left-hand buttons"),
@@ -1040,7 +1079,7 @@ export class SettingsPanel {
           ...(keys.length ? keys.map((k) => h("kbd", {}, comboLabel(k))) : [h("span", { class: "muted small" }, "None")]),
           h("button", { type: "button", class: "small-btn", "data-f": `key-change-${a.id}`, onclick: () => void this.recordKey(a.id) }, "Change"),
           changed
-            ? h("button", { type: "button", class: "small-btn", title: `Back to ${a.keys.map(comboLabel).join(" or ")}`, onclick: () => this.setKey(a.id, null) }, "Reset")
+            ? h("button", { type: "button", class: "small-btn", title: `Back to ${a.keys.map(comboLabel).join(" or ") || "no shortcut"}`, onclick: () => this.setKey(a.id, null) }, "Reset")
             : null,
         ),
         { cls: "compact" },

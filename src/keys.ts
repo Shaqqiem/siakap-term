@@ -5,11 +5,14 @@
 import { isMac } from "./platform.ts";
 
 export type ActionId =
+  | "palette"
   | "newTab"
   | "splitH"
   | "splitV"
   | "grid"
   | "closePane"
+  | "nextPane"
+  | "prevPane"
   | "nextTab"
   | "prevTab"
   | "copy"
@@ -30,11 +33,14 @@ export interface Action {
 }
 
 export const ACTIONS: Action[] = [
+  { id: "palette", label: "Command palette", keys: [] },
   { id: "newTab", label: "New tab", keys: ["Ctrl+Shift+T"] },
   { id: "splitH", label: "Split side by side", keys: ["Ctrl+Shift+D"] },
   { id: "splitV", label: "Split top and bottom", keys: ["Ctrl+Shift+E"] },
   { id: "grid", label: "Split into four panes", keys: ["Ctrl+Shift+G"] },
   { id: "closePane", label: "Close the focused pane", keys: ["Ctrl+Shift+W"] },
+  { id: "nextPane", label: "Next pane", keys: [] },
+  { id: "prevPane", label: "Previous pane", keys: [] },
   { id: "nextTab", label: "Next tab", keys: ["Ctrl+Tab"] },
   { id: "prevTab", label: "Previous tab", keys: ["Ctrl+Shift+Tab"] },
   // Ctrl+C only copies when text is selected; otherwise it still reaches the

@@ -42,8 +42,68 @@ pub fn earlier_crashes() -> Vec<String> {
     CRASH_LOG
         .get()
         .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|t| t.lines().rev().take(20).map(String::from).collect::<Vec<_>>().into_iter().rev().collect())
+        .map(|t| t.lines().rev().take(20).filter_map(safe_crash_line).collect::<Vec<_>>().into_iter().rev().collect())
         .unwrap_or_default()
+}
+
+/// "Internal panic at model.rs:723": where in Siakap's code, never the panic
+/// message (which can hold a host name, path or other text you typed).
+fn panic_record(file: Option<&str>, line: Option<u32>) -> String {
+    let name = file.map(|f| f.rsplit(['/', '\\']).next().unwrap_or("")).unwrap_or("");
+    match (is_source_name(name), line) {
+        (true, Some(l)) => format!("Internal panic at {name}:{l}"),
+        _ => "Internal panic".into(),
+    }
+}
+
+fn is_source_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name.ends_with(".rs")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.' || b == b'-')
+}
+
+// Only accept the fixed record format; never export arbitrary log contents.
+fn safe_crash_line(line: &str) -> Option<String> {
+    let (stamp, event) = line.split_once(' ')?;
+    if stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let stamp = stamp.parse::<u64>().ok()?;
+    if event == "Internal panic" {
+        return Some(format!("{stamp} Internal panic"));
+    }
+    let (name, l) = event.strip_prefix("Internal panic at ")?.rsplit_once(':')?;
+    let l: u32 = l.parse().ok()?;
+    is_source_name(name).then(|| format!("{stamp} Internal panic at {name}:{l}"))
+}
+
+#[cfg(test)]
+mod crash_tests {
+    use super::safe_crash_line;
+
+    #[test]
+    fn rejects_private_payloads() {
+        assert_eq!(safe_crash_line("123 Internal panic").as_deref(), Some("123 Internal panic"));
+        assert!(safe_crash_line("123 password=secret host=router.example").is_none());
+        assert!(safe_crash_line("123 Internal panic secret").is_none());
+        assert!(safe_crash_line("user Internal panic").is_none());
+        assert_eq!(
+            safe_crash_line("9 Internal panic at model.rs:723").as_deref(),
+            Some("9 Internal panic at model.rs:723")
+        );
+        assert!(safe_crash_line("9 Internal panic at my secret.rs:1").is_none());
+        assert!(safe_crash_line("9 Internal panic at model.rs:x").is_none());
+        assert!(safe_crash_line("9 Internal panic at model.txt:3").is_none());
+    }
+
+    #[test]
+    fn panic_records_keep_only_the_code_location() {
+        use super::panic_record;
+        assert_eq!(panic_record(Some("core/src/model.rs"), Some(723)), "Internal panic at model.rs:723");
+        assert_eq!(panic_record(Some("C:\\b\\src\\tabs.rs"), Some(5)), "Internal panic at tabs.rs:5");
+        assert_eq!(panic_record(None, None), "Internal panic");
+        assert_eq!(panic_record(Some("weird name.rs"), Some(1)), "Internal panic");
+    }
 }
 
 pub fn run() {
@@ -53,16 +113,10 @@ pub fn run() {
         updater::run(args, context);
         return;
     }
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
-        let msg = info
-            .payload()
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_default();
-        let line: String = format!("{msg}{at}").chars().filter(|c| !c.is_control()).take(500).collect();
+    std::panic::set_hook(Box::new(|info| {
+        // Panic messages can contain private data, so only where it happened
+        // is kept (and the default hook, which prints the message, isn't called).
+        let line = panic_record(info.location().map(|l| l.file()), info.location().map(|l| l.line()));
         if let Some(path) = CRASH_LOG.get() {
             use std::io::Write;
             let stamp =
@@ -78,7 +132,6 @@ pub fn run() {
                 p.drain(..n - 20);
             }
         }
-        default_hook(info);
     }));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -105,10 +158,10 @@ pub fn run() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?.build()?;
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let crashes = dir.join("crashes.log");
+            let crashes = dir.join("crashes-v2.log");
             if std::fs::metadata(&crashes).is_ok_and(|m| m.len() > 64 * 1024) {
                 let keep = std::fs::read_to_string(&crashes).unwrap_or_default();
-                let tail: Vec<&str> = keep.lines().rev().take(20).collect();
+                let tail: Vec<String> = keep.lines().rev().take(20).filter_map(safe_crash_line).collect();
                 let _ = std::fs::write(&crashes, tail.into_iter().rev().map(|l| format!("{l}\n")).collect::<String>());
             }
             let _ = CRASH_LOG.set(crashes);
@@ -189,6 +242,9 @@ pub fn run() {
             commands::vault_set_master_password,
             commands::vault_change_password,
             commands::touch,
+            commands::workspaces_list,
+            commands::workspace_save,
+            commands::workspace_delete,
             commands::sessions_list,
             commands::session_save,
             commands::session_delete,
@@ -214,6 +270,7 @@ pub fn run() {
             commands::shells_list,
             commands::term_open_local,
             commands::term_open_ssh,
+            commands::term_open_ssh_quick,
             commands::term_write,
             commands::term_resize,
             commands::term_close,

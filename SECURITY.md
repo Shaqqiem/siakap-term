@@ -90,11 +90,15 @@ it can ask for:
 
 - **Files:** file dialogs are opened by the backend. Each path you pick, or drop onto the window, becomes a one-time
   grant, and file commands (import, export, upload, download) refuse any other path. Injected script can't read or
-  write files you didn't choose.
+  write files you didn't choose. Picker grants are bound to the unlocked vault lifetime; locking invalidates them.
+  Results from an earlier unlock and drops while locked cannot grant access.
 - **Host keys:** `trust_host_key` only accepts the exact key a server presented in a connection that was just refused.
   A key can't be planted for a host you never connected to.
 - **Locked means locked:** while the vault is locked, every command that opens, types into or lists terminals, files,
-  serial ports, the clipboard, installed fonts or the security key is refused.
+  serial ports, the clipboard, installed fonts or the security key is refused. Pending keyboard-interactive SSH waits
+  are cancelled when locking. New terminal registration and transfer registration reject previous unlock lifetimes.
+  A lock is not an atomic recall of an already sent command, accepted file operation, SSH handshake or agent touch;
+  use Disconnect all sessions on lock when disconnecting retained terminals is required.
 - **Clipboard:** copy and paste go through two backend commands, because the web view may refuse to read the
   clipboard itself. They work only while the vault is unlocked and handle at most 8 MB of text. This does mean that
   script running in the web view while it is unlocked could read the clipboard, the same as any program running as you.

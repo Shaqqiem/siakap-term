@@ -1,5 +1,7 @@
 // Sessions and Macros panels.
+import { keyboardMenu, rememberFocus, rowActivation } from "./panelkeys";
 import { bulkDelete, inFolder } from "./bulk";
+import { sessionMatches, sessionColor } from "./sessionorg";
 import { icon } from "./icons";
 import { api, messageOf, type Macro, type RedactedSession, type SerialConfig, type Session, type ShellInfo } from "./api";
 import { forwardEditor } from "./forwardeditor";
@@ -17,6 +19,8 @@ export class Sidebar {
   shells: ShellInfo[] = [];
   private collapsed = new Set<string>();
   private sessionQuery = "";
+  private favoritesOnly = false;
+  private reloadSeq = 0;
 
   /** Folder for the next new session (set by a folder's menu). */
   private newIn = "";
@@ -50,21 +54,28 @@ export class Sidebar {
 
   /** Forget everything decrypted from the vault (called when it locks). */
   clear() {
+    ++this.reloadSeq;
+    this.sessionQuery = "";
+    this.favoritesOnly = false;
     this.sessions = [];
     this.folders = [];
     this.macroFolders = [];
     this.macros = [];
+    this.macroPanel.clear();
     $("panel-sessions").replaceChildren();
     $("panel-macros").replaceChildren();
   }
 
   async reload() {
+    const seq = ++this.reloadSeq;
     const [v, m] = await Promise.all([api.sessionsList(), api.macrosList()]);
+    if (seq !== this.reloadSeq || this.tabs.isVaultLocked) return;
+    if (!this.shells.length) this.shells = await api.shellsList().catch(() => []);
+    if (seq !== this.reloadSeq || this.tabs.isVaultLocked) return;
     this.sessions = v.sessions;
     this.folders = v.folders;
     this.macroFolders = v.macroFolders;
     this.macros = m;
-    if (!this.shells.length) this.shells = await api.shellsList().catch(() => []);
     this.renderSessions();
     this.renderMacros();
     this.onReload();
@@ -77,21 +88,35 @@ export class Sidebar {
 
   renderSessions() {
     const panel = $("panel-sessions");
-    const q = this.sessionQuery.toLowerCase();
-    const list = this.sessions
-      .filter((s) => !q || [s.name, s.host, s.user, s.folder].some((x) => x.toLowerCase().includes(q)))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const search = h("input", { type: "search", placeholder: "Search sessions", value: this.sessionQuery, spellcheck: "false" });
+    const restore = rememberFocus(panel);
+    const search = h("input", { type: "search", placeholder: "Search sessions or tags", "aria-label": "Search sessions or tags", "data-focus-key": "search", value: this.sessionQuery, spellcheck: "false" });
+    const results = h("div", { class: "panel-results" });
+    const status = h("p", { class: "muted small", role: "status" });
+    const drawResults = () => {
+      const q = this.sessionQuery.toLowerCase().trim();
+      const list = this.sessions
+        .filter((s) => (!this.favoritesOnly || s.favorite) && sessionMatches(s, q))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const root = buildTree(list, (s) => s.folder, q || this.favoritesOnly ? [] : this.folders);
+      const tree = h("div", { class: "session-tree session-root", "data-drop": "" });
+      this.drawFolder(tree, root, !!q || this.favoritesOnly);
+      status.textContent = `${list.length} of ${this.sessions.length} sessions`;
+      fill(results, tree,
+        !list.length && (q || this.favoritesOnly) ? h("p", { class: "muted small" }, "No matching sessions. Clear search or turn off Favorites only.") : null,
+        !list.length && !q && !this.favoritesOnly && !this.folders.length
+          ? h("p", { class: "muted small" }, "No saved sessions yet. Click + SSH to add a server, + Local for a terminal on this PC, or + Serial for a console cable. Use the folder button to group them.") : null,
+        list.length && !q ? h("p", { class: "muted small hint" }, "Enter connects. Shift+F10 opens actions. Right-click or drag to a folder for more.") : null,
+      );
+    };
     search.addEventListener("input", () => {
       this.sessionQuery = search.value;
-      this.renderSessions();
-      const s = panel.querySelector("input[type=search]") as HTMLInputElement;
-      s.focus();
-      s.setSelectionRange(s.value.length, s.value.length);
+      drawResults();
     });
-    const root = buildTree(list, (s) => s.folder, q ? [] : this.folders);
-    const tree = h("div", { class: "session-tree session-root", "data-drop": "" });
-    this.drawFolder(tree, root, !!q);
+    const favorites = h("button", { "data-focus-key": "favorites", "aria-pressed": String(this.favoritesOnly), onclick: () => {
+      this.favoritesOnly = !this.favoritesOnly;
+      favorites.setAttribute("aria-pressed", String(this.favoritesOnly));
+      drawResults();
+    } }, "Favorites only");
     fill(
       panel,
       h("header", { class: "panel-head" }, h("h3", {}, "Sessions")),
@@ -113,13 +138,10 @@ export class Sidebar {
             ]),
         }, icon("more", 15)),
       ),
-      search,
-      tree,
-      list.length === 0 && !q && !this.folders.length
-        ? h("p", { class: "muted small" }, "No saved sessions yet. Click + SSH to add a server, + Local for a terminal on this PC, or + Serial for a console cable. Use the folder button to group them.")
-        : null,
-      list.length && !q ? h("p", { class: "muted small hint" }, "Right-click a session or folder for more. Drag sessions onto a folder to move them.") : null,
+      search, favorites, status, results,
     );
+    drawResults();
+    restore();
   }
 
   private drawFolder(into: HTMLElement, node: FolderNode<RedactedSession>, filtering: boolean) {
@@ -145,18 +167,19 @@ export class Sidebar {
       ];
       const head = h(
         "div",
-        { class: "row folder-row folder-head", title: c.path, "data-drop": c.path },
-        h("span", { class: "chev" }, icon(open ? "chevron-down" : "chevron-right", 14)),
+        { class: "row folder-row folder-head", title: c.path, "data-drop": c.path, tabindex: filtering ? 0 : undefined, "data-focus-key": `folder-row:${c.path}`, "aria-label": filtering ? `${c.name}, expanded while filtering` : undefined, onkeydown: (event: Event) => { const e = event as KeyboardEvent; if (e.target === e.currentTarget && keyboardMenu(e)) showMenu(e, entries); } },
+        h("button", { class: "chev folder-toggle", "aria-label": `${open ? "Collapse" : "Expand"} ${c.name}`, "aria-expanded": String(open), "data-focus-key": `folder:${c.path}`, disabled: filtering }, icon(open ? "chevron-down" : "chevron-right", 14)),
         h("span", { class: "ico dir" }, icon("folder", 15)),
         h("span", { class: "name" }, c.name),
         h("span", { class: "count muted" }, String(count)),
         h(
           "span",
           { class: "row-actions" },
-          h("button", { class: "icon", title: "Folder actions", onclick: (e: Event) => (e.stopPropagation(), showMenu(e as MouseEvent, entries)) }, icon("more", 14)),
+          h("button", { class: "icon", title: `Actions for ${c.name}`, "data-focus-key": `folder-actions:${c.path}`, onclick: (e: Event) => (e.stopPropagation(), showMenu(e as MouseEvent, entries)) }, icon("more", 14)),
         ),
       );
       head.addEventListener("click", () => {
+        if (filtering) return;
         if (this.collapsed.has(key)) this.collapsed.delete(key);
         else this.collapsed.add(key);
         this.saveCollapsed();
@@ -198,22 +221,30 @@ export class Sidebar {
     const row = h(
       "div",
       {
-        class: "row item",
+        class: `row item ${sessionColor(s.color)}`,
         tabindex: 0,
+        role: "group",
+        "aria-label": `${s.name}${s.environment ? `, ${s.environment}` : ""}${s.favorite ? ", favorite" : ""}. Enter to connect.`,
+        "data-focus-key": `session:${s.id}`,
         title:
           (s.kind === "ssh" ? `${s.user}@${s.host}:${s.port}` : s.kind === "serial" ? serialSummary(s.serial) : "Terminal on this PC") +
           "\nDouble-click to connect. Right-click for more. Drag onto a folder to move it.",
-        ondblclick: () => connect(),
-        onkeydown: (e: Event) => (e as KeyboardEvent).key === "Enter" && connect(),
+        ondblclick: (e: Event) => { if (!(e.target as HTMLElement).closest(".row-actions")) connect(); },
+        onkeydown: (event: Event) => {
+          const e = event as KeyboardEvent;
+          if (e.target !== e.currentTarget) return;
+          if (keyboardMenu(e)) showMenu(e, entries);
+          else if (rowActivation(e.key, true, e.repeat)) { e.preventDefault(); e.stopPropagation(); connect(); }
+        },
       },
       h("span", { class: "ico" }, icon(s.kind === "ssh" ? "remote" : s.kind === "serial" ? "serial" : "terminal", 15)),
-      h("span", { class: "name" }, s.name),
+      h("span", { class: "name" }, `${s.favorite ? "★ " : ""}${s.name}${s.environment ? ` [${s.environment}]` : ""}`),
       h("span", { class: "sub" }, s.kind === "ssh" ? `${s.user}@${s.host}` : s.kind === "serial" ? `${s.serial.port} ${s.serial.baud}` : ""),
       h(
         "span",
         { class: "row-actions" },
-        h("button", { class: "icon", title: "Connect", onclick: (e: Event) => (e.stopPropagation(), connect()) }, icon("play", 14)),
-        h("button", { class: "icon", title: "More", onclick: (e: Event) => (e.stopPropagation(), showMenu(e as MouseEvent, entries)) }, icon("more", 14)),
+        h("button", { class: "icon", title: `Connect to ${s.name}`, "data-focus-key": `connect:${s.id}`, onclick: (e: Event) => (e.stopPropagation(), connect()) }, icon("play", 14)),
+        h("button", { class: "icon", title: `Actions for ${s.name}`, "data-focus-key": `session-actions:${s.id}`, onclick: (e: Event) => (e.stopPropagation(), showMenu(e as MouseEvent, entries)) }, icon("more", 14)),
       ),
     );
     row.addEventListener("contextmenu", (e) => showMenu(e, entries));
@@ -354,6 +385,11 @@ export class Sidebar {
     this.newIn = "";
     // data-f attributes give every field a stable name (used by tests too).
     const name = h("input", { "data-f": "name", value: s.name, spellcheck: "false", placeholder: "Optional, e.g. Web server" });
+    const favorite = h("input", { type: "checkbox", "data-f": "favorite", checked: !!s.favorite });
+    const tags = h("input", { "data-f": "tags", value: (s.tags ?? []).join(", "), placeholder: "Comma-separated tags" });
+    const environment = h("input", { "data-f": "environment", value: s.environment ?? "", maxlength: 32, placeholder: "Production, Lab, or custom" });
+    const color = select([["", "None"], ["red", "Red"], ["amber", "Amber"], ["green", "Green"], ["blue", "Blue"], ["purple", "Purple"]], s.color ?? "");
+    color.dataset.f = "color";
     const folder = h("input", { "data-f": "folder", value: s.folder, list: "dl-folders", spellcheck: "false", placeholder: "Optional, e.g. Production/Web" });
     const dl = h("datalist", { id: "dl-folders" }, ...this.folders.map((f) => h("option", { value: f })));
     const type = select(
@@ -493,6 +529,10 @@ export class Sidebar {
             ...s,
             name: name.value.trim() || fallback,
             folder: folder.value,
+            favorite: favorite.checked,
+            tags: tags.value.split(",").map((t) => t.trim()).filter(Boolean),
+            environment: environment.value,
+            color: color.value,
             kind: k,
             host: host.value,
             port: Number(port.value) || 22,
@@ -531,6 +571,10 @@ export class Sidebar {
             serialFields,
             h("div", { class: "grid2" }, field("Name", name), field("Folder", folder)),
             dl,
+            h("label", { class: "check" }, favorite, " Favorite session"),
+            field("Tags", tags),
+            field("Environment", environment),
+            field("Session color", color),
             advanced,
             err,
             h("button", { type: "submit", class: "hidden" }),

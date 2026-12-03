@@ -1,3 +1,4 @@
+import { nextIndex } from "./panelkeys";
 import { play } from "./sound";
 import { record } from "./diag";
 // Tiny DOM + modal helpers. All text goes through textContent (never
@@ -18,6 +19,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     else if (k === "value" && "value" in el) (el as HTMLInputElement).value = String(v);
     else if (k === "checked" && "checked" in el) (el as HTMLInputElement).checked = Boolean(v);
     else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  if (tag === "button" && typeof attrs.title === "string" && !el.hasAttribute("aria-label") && !children.some((c) => typeof c === "string" && c.trim())) {
+    el.setAttribute("aria-label", attrs.title);
   }
   for (const c of children) {
     if (c === null || c === undefined || c === false) continue;
@@ -40,24 +44,29 @@ export function $(id: string): HTMLElement {
 export function toast(msg: string, kind: "info" | "error" | "ok" = "info", ms = 4000) {
   if (kind === "error") {
     play("error");
-    record("error", `Message shown: ${msg}`);
+    record("error", "Error message shown");
   }
   // The same message again replaces the old one instead of stacking.
   for (const old of $("toasts").children) if ((old as HTMLElement).textContent === msg) old.remove();
-  const t = h("div", { class: `toast ${kind}` }, msg);
+  const t = h("div", { class: `toast ${kind}`, role: kind === "error" ? "alert" : "status" }, msg);
   $("toasts").append(t);
   setTimeout(() => t.remove(), kind === "error" ? Math.max(ms, 7000) : ms);
 }
 
-let modalDepth = 0;
+const dialogs: { cancel: () => void; backdrop: HTMLElement }[] = [];
+let modalId = 0;
+function syncDialogs() {
+  const active = dialogs.at(-1);
+  for (const d of dialogs) d.backdrop.inert = d !== active;
+  for (const id of ["app", "lock", "win-controls"]) $(id).inert = !!active;
+}
 export function isModalOpen() {
-  return modalDepth > 0;
+  return dialogs.length > 0;
 }
 
 /** Close every open dialog at once (used when the vault locks). */
 export function closeAllModals() {
-  modalDepth = 0;
-  $("modal-root").replaceChildren();
+  for (const d of [...dialogs].reverse()) d.cancel();
 }
 
 /** Show a modal; resolves with whatever `close` is called with. */
@@ -70,24 +79,37 @@ export function modal<T>(
     const prev = document.activeElement as HTMLElement | null;
     const backdrop = h("div", { class: "modal-backdrop" });
     let done = false;
-    const close = (v: T) => {
+    const finish = (v: T, restore: boolean) => {
       if (done) return;
       done = true;
-      modalDepth--;
+      const i = dialogs.findIndex((d) => d.backdrop === backdrop);
+      if (i >= 0) dialogs.splice(i, 1);
       backdrop.remove();
-      prev?.focus?.();
+      syncDialogs();
+      if (restore && prev?.isConnected && !prev.closest("[inert]")) prev.focus();
       resolve(v);
     };
+    const close = (v: T) => finish(v, true);
     const { body, actions = [], focus } = build(close);
+    if (done) return;
+    const heading = `dialog-title-${++modalId}`;
     const box = h(
       "div",
-      { class: `modal${opts.wide ? " wide" : ""}${opts.danger ? " danger" : ""}${opts.className ? ` ${opts.className}` : ""}`, role: "dialog", "aria-modal": "true" },
-      h("h2", {}, title),
+      { class: `modal${opts.wide ? " wide" : ""}${opts.danger ? " danger" : ""}${opts.className ? ` ${opts.className}` : ""}`, role: "dialog", "aria-modal": "true", "aria-labelledby": heading, tabindex: -1 },
+      h("h2", { id: heading }, title),
       body,
       actions.length ? h("div", { class: "modal-actions" }, ...actions) : null,
     );
     backdrop.append(box);
     backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        const items = [...box.querySelectorAll<HTMLElement>("button,input,select,textarea,a[href],[tabindex]")].filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0 && !el.closest("[inert]"));
+        const first = items[0], last = items.at(-1);
+        if (!first || !items.includes(document.activeElement as HTMLElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+          e.preventDefault();
+          (e.shiftKey ? last ?? box : first ?? box).focus();
+        }
+      }
       if (e.key === "Escape") {
         // preventDefault too: otherwise the Esc can reach the terminal that
         // gets the focus back, and eat the next key typed there.
@@ -96,9 +118,11 @@ export function modal<T>(
         close(opts.dismissValue as T);
       }
     });
-    modalDepth++;
+    dialogs.push({ backdrop, cancel: () => finish(opts.dismissValue as T, false) });
     $("modal-root").append(backdrop);
-    (focus ?? (box.querySelector("input,textarea,select,button") as HTMLElement | null))?.focus();
+    syncDialogs();
+    (focus ?? box.querySelector<HTMLElement>("input,textarea,select,button") ?? box).focus();
+    if (!box.contains(document.activeElement)) box.focus();
   });
 }
 
@@ -232,16 +256,28 @@ export interface MenuEntry {
 }
 
 let openMenu: HTMLElement | null = null;
-export function closeMenu() {
+let menuOrigin: HTMLElement | null = null;
+export function closeMenu(restore = false) {
   openMenu?.remove();
   openMenu = null;
+  const origin = menuOrigin;
+  menuOrigin = null;
+  if (restore && origin?.isConnected && !origin.closest("[inert]")) {
+    if (!origin.getClientRects().length) {
+      const row = origin.closest<HTMLElement>(".row");
+      const parent = row?.tabIndex === 0 ? row : row?.querySelector<HTMLElement>(".folder-toggle");
+      parent?.focus({ preventScroll: true });
+    }
+    origin.focus({ preventScroll: true });
+  }
 }
 
 /** Small pop-up menu at the mouse (right-click) or under a button. */
-export function showMenu(ev: MouseEvent, entries: MenuEntry[]) {
+export function showMenu(ev: MouseEvent | KeyboardEvent, entries: MenuEntry[]) {
   ev.preventDefault();
   ev.stopPropagation();
   closeMenu();
+  menuOrigin = ev.currentTarget instanceof HTMLElement ? ev.currentTarget : document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const menu = h(
     "div",
     { class: "menu", role: "menu" },
@@ -251,9 +287,10 @@ export function showMenu(ev: MouseEvent, entries: MenuEntry[]) {
         {
           class: `menu-item${e.danger ? " danger-text" : ""}`,
           role: "menuitem",
+          tabindex: -1,
           disabled: e.disabled,
           onclick: () => {
-            closeMenu();
+            closeMenu(true);
             void Promise.resolve(e.action()).catch((x) => toast(String((x as Error)?.message ?? x), "error"));
           },
         },
@@ -261,17 +298,35 @@ export function showMenu(ev: MouseEvent, entries: MenuEntry[]) {
       ),
     ),
   );
+  menu.tabIndex = -1;
+  menu.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || e.key === "Tab") {
+      // Tab returns to the origin, then follows the normal tab order.
+      if (e.key === "Escape") e.preventDefault();
+      e.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    const items = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    const i = nextIndex(items.length, items.indexOf(document.activeElement as HTMLButtonElement), e.key);
+    if (i !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      items[i].focus();
+    }
+  });
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
-  const target = ev.currentTarget instanceof HTMLElement && ev.type === "click" ? ev.currentTarget.getBoundingClientRect() : null;
-  let x = target ? target.left : ev.clientX;
-  let y = target ? target.bottom + 2 : ev.clientY;
+  const target = menuOrigin && (ev.type === "click" || ev instanceof KeyboardEvent) ? menuOrigin.getBoundingClientRect() : null;
+  let x = target ? target.left : ev instanceof MouseEvent ? ev.clientX : 8;
+  let y = target ? target.bottom + 2 : ev instanceof MouseEvent ? ev.clientY : 8;
   x = Math.min(x, window.innerWidth - r.width - 8);
   y = Math.min(y, window.innerHeight - r.height - 8);
-  menu.style.left = `${Math.max(8, x)}px`;
-  menu.style.top = `${Math.max(8, y)}px`;
+  const zoom = Number.parseFloat(getComputedStyle(menu).zoom || "1") || 1;
+  menu.style.left = `${Math.max(8, x) / zoom}px`;
+  menu.style.top = `${Math.max(8, y) / zoom}px`;
   openMenu = menu;
-  (menu.querySelector("button:not([disabled])") as HTMLElement | null)?.focus();
+  (menu.querySelector<HTMLElement>("button:not([disabled])") ?? menu).focus();
 }
 window.addEventListener("mousedown", (e) => {
   if (openMenu && !openMenu.contains(e.target as Node)) closeMenu();
@@ -279,7 +334,7 @@ window.addEventListener("mousedown", (e) => {
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeMenu();
 });
-window.addEventListener("blur", closeMenu);
+window.addEventListener("blur", () => closeMenu());
 
 // ------------------------------------------------------------------ pointer drag
 // HTML drag and drop is unreliable in the Windows web view while file drops

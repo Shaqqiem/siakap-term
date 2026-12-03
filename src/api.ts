@@ -6,7 +6,7 @@ import { record } from "./diag";
 /** Every backend call; a failure is noted for "Report a problem" (command name and error only, never arguments). */
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   return rawInvoke<T>(cmd, args).catch((e: unknown) => {
-    record("error", `${cmd} failed: ${typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e)}`);
+    record("error", `${cmd} failed`);
     throw e;
   });
 }
@@ -45,6 +45,10 @@ export interface Session {
   /** SSH: id of another saved SSH session to connect through. */
   jumpSession?: string | null;
   forwards?: Forward[];
+  favorite?: boolean;
+  tags?: string[];
+  environment?: string;
+  color?: string;
 }
 export type ForwardKind = "local" | "remote" | "dynamic";
 export interface Forward {
@@ -311,6 +315,9 @@ export const api = {
   vaultChangePassword: (old: string, nw: string) => invoke<void>("vault_change_password", { old, new: nw }),
   touch: () => invoke<void>("touch"),
 
+  workspacesList: () => invoke<import("./workspace").Workspace[]>("workspaces_list"),
+  workspaceSave: (name: string, root: import("./workspace").WorkspaceNode) => invoke<void>("workspace_save", { name, root }),
+  workspaceDelete: (id: string) => invoke<void>("workspace_delete", { id }),
   sessionsList: () => invoke<SessionsView>("sessions_list"),
   sessionSave: (session: Session, password: string | null, clearPassword: boolean) =>
     invoke<string>("session_save", { input: { session, password, clearPassword } }),
@@ -349,6 +356,8 @@ export const api = {
     password?: string,
     passphrase?: string,
   ) => invoke<number>("term_open_ssh", { sessionId, cols, rows, channel, prompts, password, passphrase }),
+  termOpenSshQuick: (host: string, user: string, port: number, cols: number, rows: number, channel: Channel<TermOut>, prompts: Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>, password?: string) =>
+    invoke<number>("term_open_ssh_quick", { host, user, port, cols, rows, channel, prompts, password }),
   sshPromptAnswer: (id: number, answers: string[] | null) => invoke<void>("ssh_prompt_answer", { id, answers }),
   serialPortsList: () => invoke<{ ports: SerialPortInfo[]; baudRates: number[] }>("serial_ports_list"),
   termOpenSerial: (config: SerialConfig, channel: Channel<TermOut>) => invoke<number>("term_open_serial", { config, channel }),

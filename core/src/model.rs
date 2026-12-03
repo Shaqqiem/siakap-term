@@ -59,6 +59,10 @@ pub struct Session {
     pub jump_session: Option<String>,
     /// SSH: port forwards started with the connection.
     pub forwards: Vec<Forward>,
+    pub favorite: bool,
+    pub tags: Vec<String>,
+    pub environment: String,
+    pub color: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -174,7 +178,46 @@ impl Default for Session {
             startup_dir: String::new(),
             jump_session: None,
             forwards: Vec::new(),
+            favorite: false,
+            tags: Vec::new(),
+            environment: String::new(),
+            color: String::new(),
         }
+    }
+}
+
+impl Session {
+    /// Validate organization metadata before saving it in the encrypted vault.
+    pub fn validate_organization(&mut self) -> Result<()> {
+        if self.tags.len() > 16 {
+            return Err(CoreError::invalid("Use at most 16 session tags."));
+        }
+        let mut tags: Vec<String> = Vec::new();
+        for tag in &self.tags {
+            let tag = tag.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            if tag.chars().count() > 32 || tag.chars().any(char::is_control) || tag.contains(',') {
+                return Err(CoreError::invalid(
+                    "Tags must be at most 32 characters without commas or control characters.",
+                ));
+            }
+            if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+                tags.push(tag.to_string());
+            }
+        }
+        self.tags = tags;
+        self.environment = self.environment.trim().to_string();
+        if self.environment.chars().count() > 32 || self.environment.chars().any(char::is_control) {
+            return Err(CoreError::invalid(
+                "Environment labels must be at most 32 characters without control characters.",
+            ));
+        }
+        if !matches!(self.color.as_str(), "" | "red" | "amber" | "green" | "blue" | "purple") {
+            return Err(CoreError::invalid("Choose a supported session color."));
+        }
+        Ok(())
     }
 }
 
@@ -720,7 +763,7 @@ impl Settings {
         self.wallpaper_blur = self.wallpaper_blur.min(60);
         self.term_wallpaper_blur = self.term_wallpaper_blur.min(60);
         self.ui_font.retain(|c| !c.is_control() && !matches!(c, ';' | '{' | '}' | '<' | '>' | '\\' | '"'));
-        self.ui_font.truncate(200);
+        truncate_utf8_bytes(&mut self.ui_font, 200);
         let colour = |v: &mut String, default: &str| {
             let ok = v.len() == 7 && v.starts_with('#') && v[1..].chars().all(|c| c.is_ascii_hexdigit());
             if !ok {
@@ -794,7 +837,7 @@ impl Settings {
         }
         self.word_separators = self.word_separators.chars().filter(|c| !c.is_control()).take(64).collect();
         self.font_family.retain(|c| !c.is_control() && !matches!(c, ';' | '{' | '}' | '<' | '>'));
-        self.font_family.truncate(200);
+        truncate_utf8_bytes(&mut self.font_family, 200);
         if self.font_family.trim().is_empty() {
             self.font_family = d.font_family;
         }
@@ -802,15 +845,66 @@ impl Settings {
     }
 }
 
+// Preserve the existing byte limit without splitting a UTF-8 code point.
+fn truncate_utf8_bytes(value: &mut String, limit: usize) {
+    let mut end = value.len().min(limit);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value.truncate(end);
+}
+
 fn is_hex_colour(s: &str) -> bool {
     let b = s.as_bytes();
     (b.len() == 7 || b.len() == 4) && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+/// A bounded split tree containing only saved session references.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum WorkspaceNode {
+    Leaf { session: Option<String> },
+    Split { dir: String, ratio: f64, a: Box<WorkspaceNode>, b: Box<WorkspaceNode> },
+}
+
+impl WorkspaceNode {
+    pub fn validate(&self, depth: usize) -> Result<usize> {
+        if depth > 3 {
+            return Err(CoreError::invalid("Workspace is too deeply split."));
+        }
+        match self {
+            Self::Leaf { session } => {
+                if session.as_ref().is_some_and(|s| s.is_empty() || s.len() > 128 || s.chars().any(char::is_control)) {
+                    return Err(CoreError::invalid("Invalid workspace session reference."));
+                }
+                Ok(1)
+            }
+            Self::Split { dir, ratio, a, b } => {
+                if !matches!(dir.as_str(), "h" | "v") || !(0.1..=0.9).contains(ratio) {
+                    return Err(CoreError::invalid("Invalid workspace split."));
+                }
+                let count = a.validate(depth + 1)? + b.validate(depth + 1)?;
+                if count > 4 {
+                    return Err(CoreError::invalid("A workspace holds at most four panes."));
+                }
+                Ok(count)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Workspace {
+    pub id: String,
+    pub name: String,
+    pub root: WorkspaceNode,
 }
 
 /// Everything stored (encrypted) in the vault.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VaultData {
+    pub workspaces: Vec<Workspace>,
     pub sessions: Vec<Session>,
     pub folders: Vec<String>,
     pub macro_folders: Vec<String>,
@@ -983,6 +1077,19 @@ pub fn now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn workspace_defaults_and_bounds() {
+        let old: VaultData = serde_json::from_str("{}").unwrap();
+        assert!(old.workspaces.is_empty());
+        let leaf = WorkspaceNode::Leaf { session: Some("saved-id".into()) };
+        let split =
+            WorkspaceNode::Split { dir: "h".into(), ratio: 0.5, a: Box::new(leaf.clone()), b: Box::new(leaf.clone()) };
+        assert_eq!(split.validate(0).unwrap(), 2);
+        let invalid =
+            WorkspaceNode::Split { dir: "h".into(), ratio: 1.0, a: Box::new(leaf.clone()), b: Box::new(leaf) };
+        assert!(invalid.validate(0).is_err());
+    }
+
+    #[test]
     fn deleting_sessions_cleans_up_what_points_at_them() {
         use std::collections::HashSet;
         let mut d = VaultData::default();
@@ -1144,6 +1251,25 @@ mod tests {
     }
 
     #[test]
+    fn font_names_are_truncated_at_utf8_boundaries() {
+        for suffix in ["é", "界", "😀"] {
+            let prefix = "x".repeat(199);
+            let name = format!("{prefix}{suffix}more");
+            let settings = Settings { ui_font: name.clone(), font_family: name, ..Default::default() }.sanitized();
+            assert_eq!(settings.ui_font, prefix);
+            assert_eq!(settings.font_family, prefix);
+        }
+        let name = "界".repeat(100);
+        let settings = Settings { ui_font: name.clone(), font_family: name, ..Default::default() }.sanitized();
+        assert_eq!(settings.ui_font, "界".repeat(66));
+        assert_eq!(settings.font_family, "界".repeat(66));
+        let name = "x".repeat(200);
+        let settings = Settings { ui_font: name.clone(), font_family: name.clone(), ..Default::default() }.sanitized();
+        assert_eq!(settings.ui_font, name);
+        assert_eq!(settings.font_family, name);
+    }
+
+    #[test]
     fn themes_and_terminal_options_are_sanitized() {
         let good = TerminalTheme {
             name: "  Mine  ".into(),
@@ -1199,5 +1325,26 @@ mod tests {
         assert_eq!(s.startup_action, StartupAction::Shell);
         let s: Settings = serde_json::from_str(r#"{"startupAction": "session", "startupSession": "abc"}"#).unwrap();
         assert_eq!(s.startup_action, StartupAction::Session);
+    }
+}
+
+#[cfg(test)]
+mod organization_tests {
+    use super::*;
+
+    #[test]
+    fn old_session_defaults_and_metadata_roundtrip() {
+        let mut s: Session = serde_json::from_str(r#"{"id":"old","name":"Old"}"#).unwrap();
+        assert!(!s.favorite && s.tags.is_empty() && s.environment.is_empty() && s.color.is_empty());
+        s.favorite = true;
+        s.tags = vec![" Network ".into(), "network".into()];
+        s.environment = "Production".into();
+        s.color = "red".into();
+        s.validate_organization().unwrap();
+        assert_eq!(s.tags, vec!["Network".to_string()]);
+        let restored: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(restored, s);
+        s.color = "invalid".into();
+        assert!(s.validate_organization().is_err());
     }
 }

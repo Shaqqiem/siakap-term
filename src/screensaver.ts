@@ -1,3 +1,4 @@
+import { decorativeMotionAllowed } from "./motion";
 // Screensaver: pixel-art siakap (barramundi) swimming across the screen after
 // a few idle minutes. Any key, click or mouse movement brings the app back;
 // that first key press is swallowed so it never reaches a terminal.
@@ -64,6 +65,7 @@ export function fishIcon(accent: string): HTMLCanvasElement {
  */
 let swims = 0;
 export function swimBy(accent: string, opts: { giant?: boolean } = {}) {
+  if (!decorativeMotionAllowed()) return;
   swims++;
   const giant = opts.giant || swims % 25 === 0;
   const c = document.createElement("canvas");
@@ -97,6 +99,7 @@ export function swimBy(accent: string, opts: { giant?: boolean } = {}) {
   let last = performance.now();
   const start = last;
   const frame = (now: number) => {
+    if (!c.isConnected || !decorativeMotionAllowed()) { c.remove(); return; }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const t = now / 1000;
@@ -204,28 +207,34 @@ export class Screensaver {
     const fit = () => {
       c.width = Math.floor(window.innerWidth * devicePixelRatio);
       c.height = Math.floor(window.innerHeight * devicePixelRatio);
+      if (!decorativeMotionAllowed() && this.fish.length) this.draw(c, 0, 0);
     };
     fit();
     window.addEventListener("resize", fit);
-    this.unfit = () => window.removeEventListener("resize", fit);
+
     const accent = this.s ? accentOf(this.s) : "#5aa9e6";
     this.fish = Array.from({ length: 9 }, (_, i) => this.newFish(c, i % 3 === 0 ? accent : null, true));
     this.bubbles = [];
     // Swallow the key/click that wakes the app.
+    const started = performance.now();
     const stop = (e: Event) => {
-      if (e instanceof MouseEvent && e.type === "mousemove" && Math.abs(e.movementX) + Math.abs(e.movementY) < 3) return;
+      if (e instanceof MouseEvent && e.type === "mousemove" && (performance.now() - started < 600 || Math.abs(e.movementX) + Math.abs(e.movementY) < 3)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      window.removeEventListener("resize", fit);
-      for (const ev of ["keydown", "mousedown", "mousemove", "wheel"]) window.removeEventListener(ev, stop, true);
       this.stop();
     };
     // Give the mouse a moment to settle so the screensaver doesn't vanish at once.
-    window.setTimeout(() => {
-      for (const ev of ["keydown", "mousedown", "mousemove", "wheel"]) window.addEventListener(ev, stop, { capture: true });
-    }, 600);
+    // Swallow keyboard/click wake immediately; only ignore mouse movement during settling.
+    const wakeEvents = ["keydown", "mousedown", "mousemove", "wheel"];
+    for (const ev of wakeEvents) window.addEventListener(ev, stop, { capture: true });
+    this.unfit = () => {
+      window.removeEventListener("resize", fit);
+      for (const ev of wakeEvents) window.removeEventListener(ev, stop, true);
+    };
     let last = performance.now();
     const frame = (now: number) => {
+      if (!c.isConnected) return;
+      if (!decorativeMotionAllowed()) { this.draw(c, 0, 0); return; }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       this.draw(c, dt, now / 1000);

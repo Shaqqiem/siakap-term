@@ -4,6 +4,69 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [Unreleased]
+
+### New
+- **Broadcast input.** Choose at least two connected panes in one tab from Commands, arm them, then type
+  one line in the dedicated command field. Ordinary typing, pastes and macros stay single-target.
+  Disarm with Esc; switching tabs, returning to a terminal, locking or losing a connection also disarms.
+- **Workspaces.** Save the current split layout from Commands and restore it disconnected.
+  Only saved session references and split geometry are stored in the encrypted vault.
+- **Session organization.** Edit a saved session to set a favorite, tags, environment label and color.
+  Filter favorites or search tags in Sessions. Metadata stays in the encrypted vault.
+- **Quick SSH connect.** Open Commands and enter `user@host:port` to connect without saving a session.
+  Host-key verification still applies.
+- Next and previous pane actions in Commands and Keyboard shortcuts. No default keys are changed.
+- **Command palette.** Click Commands to search saved sessions and common actions, including switching focus
+  between panes. Use the arrow keys and Enter, or set your own shortcut under Keyboard shortcuts.
+
+### Fixed
+- Added a repeatable synthetic terminal output fixture and a native Windows release checklist for comparing
+  startup, idle resources, output speed, accessibility and hardware behavior against 0.11.6.
+- Cancel startup commands waiting for a prompt when their terminal reconnects, closes or the vault locks.
+  A previous prompt timeout cannot remove a new connection's waiter.
+- Keep clipboard reads and multiline paste reviews bound to the original connection and vault unlock.
+  Ignore late results after a reconnect or lock, and identify the target pane in the paste review.
+- Long font names that contain non-ASCII characters no longer panic when Settings trims them to its byte limit.
+- Windows builds now run the Tauri backend tests, legacy vault migration fixtures, strict frontend build and Clippy
+  before packaging installers. The local release check stops at the first failed gate.
+- File and folder picker results from an earlier vault unlock no longer grant access after locking or unlocking again.
+  Drops while locked and stale upload retries cannot restore those grants.
+- Locking cancels pending SSH keyboard-interactive questions. Ignore old answers and reject new questions from an
+  earlier unlock. Close obsolete connections before opening a shell or starting forwards where possible.
+- Consume the exact pending host key and store the trust decision together, so a vault lock cannot split the two steps.
+- Do not register an SFTP transfer from an earlier unlock or replace a live transfer's cancellation flag. Reject stale
+  SFTP channel opens. Already running operations keep the existing connection and cancellation policy.
+- Sessions and Macros keep the search field focused while results change, show the result count and let you
+  open folders and row actions with the keyboard. Enter on an action button no longer also runs the parent row.
+- Menus support Up, Down, Home, End and Esc, return focus to their opening control and fit the scaled window.
+  Macros can now be moved to another folder from their actions menu without dragging.
+- SFTP keeps file selection in place, supports arrow-key selection and shows loading, empty and error states.
+  Ignore old folder listings and stop pending file actions if the original SSH connection changes or the vault locks.
+- Decorative fish, credits and Material ripples follow reduced motion. The screensaver shows a still scene with
+  motion off and removes its wake listeners when stopped.
+- App colours now keep readable text, status colours and button labels across light and dark themes. Saved theme and
+  terminal colours are not changed. Dialogs use solid backgrounds so warnings stay readable over wallpapers.
+- Settings fields and switches have clearer edges and checked states. Recording labels and macro warnings use the
+  readable error and warning colours. Switches stop animating when animations are off or reduced motion is requested.
+- Terminal and Settings tabs have keyboard-accessible activate and close buttons. Keep tab-strip focus on status redraws.
+- Rail buttons announce their selected state; focused close buttons remain visible. More CSS animations stop with reduced motion.
+- Reject terminal opens and pending host keys from an earlier vault unlock, even after unlocking again.
+- Ignore output and sign-in callbacks from replaced connections, and close terminals that finish opening after cancellation.
+- Cancel scheduled reconnects on vault lock or pane close, and recheck the reconnect setting before retrying.
+- Macros reserve their runner before review and stop if the original terminal connection changes.
+- File transfers show when cancellation is requested and prevent repeated cancellation clicks.
+- Settings search finds customization blocks and matches words in any order.
+- Split panes have a stronger focus outline, and command palette results support Up from the search field.
+- Interface transitions and decorative rail animations stop when reduced motion is requested.
+- Crash reports now record only a timestamp and an internal panic notice, not panic text or source paths.
+- Problem reports include selected operational settings instead of full settings and omit the data folder path.
+- Dialogs now cancel their waiting actions when the vault locks, and keep keyboard focus inside the open dialog.
+- Settings saves are queued so an older response cannot replace a newer edit. Pending edits are cancelled on lock.
+- Added accessible names to the main controls, status announcements, visible focus and initial High Contrast support.
+- Loading indicators stop animating when Windows requests reduced motion.
+- Frontend diagnostics record error categories rather than arbitrary error messages that may contain private data.
+
 ## [0.11.6] - 2026-12-02
 
 ### New

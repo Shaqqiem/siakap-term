@@ -1,3 +1,4 @@
+import { decorativeMotionAllowed } from "./motion";
 // Small extras.
 import { FISH, GOLD, paintFish, swimBy } from "./screensaver";
 import { play } from "./sound";
@@ -93,8 +94,9 @@ export function showCredits(version: string) {
       }));
       let last = performance.now();
       const frame = (now: number) => {
-        if (!tank.isConnected && now - last > 1000) return;
-        const dt = Math.min(0.05, (now - last) / 1000);
+        if (!tank.isConnected) return;
+        const animate = decorativeMotionAllowed();
+        const dt = animate ? Math.min(0.05, (now - last) / 1000) : 0;
         last = now;
         const grd = g.createLinearGradient(0, 0, 0, tank.height);
         grd.addColorStop(0, "#0d3b66");
@@ -108,9 +110,9 @@ export function showCredits(version: string) {
           f.x += f.dir * f.v * dt;
           if (f.x > tank.width + 10) f.dir = -1;
           if (f.x < -w - 10) f.dir = 1;
-          paintFish(g, f.x, f.y + Math.sin(now / 400 + f.v) * f.px, f.px, f.dir, null, Math.sin(now / 90 + f.v) > 0 ? 1 : 0, f.gold ? GOLD : undefined);
+          paintFish(g, f.x, f.y + (animate ? Math.sin(now / 400 + f.v) * f.px : 0), f.px, f.dir, null, animate && Math.sin(now / 90 + f.v) > 0 ? 1 : 0, f.gold ? GOLD : undefined);
         }
-        requestAnimationFrame(frame);
+        if (animate) requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
       const ok = h("button", { class: "primary", onclick: () => close() }, "Terima kasih");

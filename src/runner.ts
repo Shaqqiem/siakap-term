@@ -6,6 +6,7 @@
 //     setting) lets the user change the commands for this run only;
 //   * it stops if that pane closes or focus moves elsewhere, and every wait can
 //     be cancelled.
+import { sameConnection } from "./workflow";
 import { api, messageOf, type Macro } from "./api";
 import { loader } from "./loader";
 import { icon } from "./icons";
@@ -124,7 +125,7 @@ export class MacroRunner {
             "div",
             { class: "form" },
             h("div", { class: `macro-warning ${danger ? "danger" : "caution"}` }, warnIcon(), h("span", {}, m.warning ?? "")),
-            h("p", { class: "muted small" }, `It will type into: ${pane.title}`),
+            h("p", { class: "muted small" }, `It will type into: ${pane.title} (pane ${pane.uid})`),
             danger ? h("p", { class: "muted small" }, "Click Run, then click it again to send.") : null,
           ),
           actions: [h("button", { "data-f": "warn-cancel", onclick: () => close(false) }, "Cancel"), run],
@@ -145,6 +146,19 @@ export class MacroRunner {
       toast("Select an open terminal first: click into the terminal you want the macro to type into.", "error");
       return false;
     }
+    this.tabs.disarmBroadcast();
+    const ctl = new AbortController();
+    const termId = pane.termId;
+    this.current = { pane, ctl, name: m.name };
+    try {
+      return await this.runReserved(m, pane, termId, ctl, opts);
+    } finally {
+      this.current = null;
+    }
+  }
+
+  private async runReserved(m: RunnableMacro, pane: Pane, termId: number, ctl: AbortController, opts: { approved?: boolean; quiet?: boolean }): Promise<boolean> {
+    const valid = () => sameConnection(pane, termId, ctl.signal.aborted);
     try {
       check(m.script);
     } catch (e) {
@@ -156,6 +170,7 @@ export class MacroRunner {
       toast("Run cancelled. No commands sent.", "info", 2500);
       return false;
     }
+    if (!valid()) return false;
     let script = m.script;
     let values: Record<string, string> = {};
     const names = inputNames(m.script);
@@ -167,7 +182,7 @@ export class MacroRunner {
       }
       ({ script, values } = r);
     }
-    if (pane.status !== "connected" || pane.disposed) {
+    if (!valid()) {
       toast("The target session changed. Run the macro again.", "error");
       return false;
     }
@@ -179,24 +194,25 @@ export class MacroRunner {
       return false;
     }
 
-    const ctl = new AbortController();
-    this.current = { pane, ctl, name: m.name };
+    if (!valid()) return false;
     const bar = $("macro-bar");
     const label = h("span", {});
-    bar.replaceChildren(loader(13), label, h("button", { onclick: () => this.stop() }, icon("stop", 12), "Stop macro"));
+    const announcement = h("span", { role: "status", class: "small" }, `Target: ${pane.title} (pane ${pane.uid})`);
+    bar.replaceChildren(loader(13), announcement, label, h("button", { onclick: () => this.stop() }, icon("stop", 12), "Stop macro"));
     bar.classList.remove("hidden");
     const delay = Math.max(0, this.tabs.settings.lineDelayMs);
     try {
       for (let i = 0; i < steps.length; i++) {
         const s = steps[i];
         if (ctl.signal.aborted) throw new Aborted(String(ctl.signal.reason));
-        if (pane.status !== "connected" || pane.termId === null) throw new Aborted("the target session closed");
+        if (!valid()) throw new Aborted("the target session changed");
         label.textContent = `Running "${m.name}" in ${pane.title}: step ${i + 1} of ${steps.length}${s.op === "wait" ? ` (waiting ${s.ms} ms)` : ""}`;
         if (s.op === "wait") {
           await sleep(s.ms, ctl.signal);
         } else {
           const text = s.op === "line" ? `${s.text}\r` : s.text;
-          await api.termWrite(pane.termId, text);
+          await api.termWrite(termId, text);
+          if (!valid()) throw new Aborted("the target session changed or the macro was stopped");
           this.tabs.noteInput(pane, text);
           // Pause between commands only, so the macro is finished as soon as the last one is sent.
           if (i < steps.length - 1) await sleep(s.op === "line" ? delay : 50, ctl.signal);
@@ -209,7 +225,6 @@ export class MacroRunner {
       else toast(messageOf(e), "error");
       return false;
     } finally {
-      this.current = null;
       bar.classList.add("hidden");
       bar.replaceChildren();
     }
@@ -276,8 +291,8 @@ export class MacroRunner {
           });
         }
         const hint = names.length
-          ? `Enter the value${names.length > 1 ? "s" : ""}, then click Run or press Enter. Runs in ${pane.title}.`
-          : `Change anything you need for this run (Shift+Enter adds a line). Press Enter or click Run to send; your saved macro stays unchanged. Runs in ${pane.title}.`;
+          ? `Enter the value${names.length > 1 ? "s" : ""}, then click Run or press Enter. Runs in ${pane.title} (pane ${pane.uid}).`
+          : `Change anything you need for this run (Shift+Enter adds a line). Press Enter or click Run to send; your saved macro stays unchanged. Runs in ${pane.title} (pane ${pane.uid}).`;
         return {
           body: h(
             "div",

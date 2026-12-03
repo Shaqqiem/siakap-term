@@ -1,10 +1,12 @@
 // MobaXterm-style SFTP browser that follows the active SSH pane.
+import { keyboardMenu, nextIndex, rememberFocus } from "./panelkeys";
+import { ListingGate, sameFileView, type FileView } from "./sftp-view";
 import { icon } from "./icons";
 import { loader } from "./loader";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, Channel, errorOf, messageOf, type Progress, type SftpEntry } from "./api";
 import type { Pane, TabManager } from "./tabs";
-import { $, fill, confirmDialog, fmtSize, h, modal, promptDialog, showMenu, toast } from "./ui";
+import { $, fill, closeMenu, confirmDialog, fmtSize, h, modal, promptDialog, showMenu, toast } from "./ui";
 
 let transferSeq = 1;
 
@@ -40,6 +42,9 @@ export class SftpPanel {
   private entries: SftpEntry[] = [];
   private selected: SftpEntry | null = null;
   private loading = false;
+  private view = 0;
+  private pathDraft = "";
+  private listing = new ListingGate();
   private error = "";
   private transfers = h("div", { class: "transfers" });
 
@@ -52,7 +57,11 @@ export class SftpPanel {
     });
     tabs.onPaneClosed((p) => {
       this.cwd.delete(p.uid);
-      if (p === this.pane) this.follow(null);
+      if (p === this.pane) {
+        this.clearListing();
+        if (p.disposed) this.pane = null;
+        this.render();
+      }
     });
     void getCurrentWebview().onDragDropEvent((ev) => {
       if (ev.payload.type !== "drop" || !this.isVisible()) return;
@@ -70,13 +79,30 @@ export class SftpPanel {
   }
 
   private get termId(): number | null {
-    return this.pane && this.pane.kind === "ssh" && this.pane.status === "connected" ? this.pane.termId : null;
+    return !this.tabs.isVaultLocked && this.pane && !this.pane.disposed && this.pane.kind === "ssh" && this.pane.status === "connected" ? this.pane.termId : null;
+  }
+
+  private captureView(): FileView | null {
+    const term = this.termId;
+    const generation = this.pane?.attempt.capture();
+    return term === null || generation == null || !this.pane ? null : { pane: this.pane.uid, term, generation, view: this.view };
+  }
+
+  private current(context: FileView | null): boolean { return sameFileView(context, this.captureView()); }
+
+  private clearListing() {
+    ++this.view;
+    this.listing.invalidate();
+    this.pathDraft = "";
+    this.entries = [];
+    this.selected = null;
+    this.loading = false;
+    this.error = "";
   }
 
   /** Drop the listing and path history (called when the vault locks). */
   clear() {
-    this.entries = [];
-    this.selected = null;
+    this.clearListing();
     this.cwd.clear();
     $("panel-sftp").replaceChildren();
   }
@@ -84,10 +110,9 @@ export class SftpPanel {
   follow(p: Pane | null) {
     const ssh = p && p.kind === "ssh" ? p : null;
     if (ssh === this.pane) return;
+    closeMenu();
     this.pane = ssh;
-    this.entries = [];
-    this.selected = null;
-    this.error = "";
+    this.clearListing();
     if (this.isVisible()) void this.refresh();
     else this.render();
   }
@@ -98,208 +123,245 @@ export class SftpPanel {
   }
 
   async refresh(path?: string) {
-    const id = this.termId;
-    if (id === null || !this.pane) return this.render();
+    const context = this.captureView();
     const pane = this.pane;
+    if (!context || !pane) return this.render();
+    const request = this.listing.begin();
+    const current = () => this.listing.current(request) && this.current(context);
+    this.pathDraft = path ?? this.cwd.get(pane.uid) ?? "";
+    const initialDraft = this.pathDraft;
     this.loading = true;
+    this.error = "";
+    this.entries = [];
+    this.selected = null;
     this.render();
     try {
-      let target = path ?? this.cwd.get(pane.uid);
-      if (!target) target = await api.sftpHome(id);
-      const r = await api.sftpList(id, target);
-      if (this.pane !== pane) return;
+      let target = path || this.cwd.get(pane.uid);
+      if (!target) target = await api.sftpHome(context.term);
+      if (!current()) return;
+      const r = await api.sftpList(context.term, target);
+      if (!current()) return;
       this.cwd.set(pane.uid, r.path);
-      // Names starting with "." are hidden unless Settings > Files shows them.
+      if (this.pathDraft === initialDraft) this.pathDraft = r.path;
       this.entries = this.showHidden() ? r.entries : r.entries.filter((e) => !e.name.startsWith("."));
-      this.selected = null;
-      this.error = "";
     } catch (e) {
-      this.error = messageOf(e);
+      if (current()) this.error = messageOf(e);
     } finally {
-      this.loading = false;
-      this.render();
+      if (current()) {
+        this.loading = false;
+        this.render();
+      }
     }
   }
 
   render() {
     const panel = $("panel-sftp");
+    if (this.tabs.isVaultLocked) return;
+    const restore = rememberFocus(panel, "path");
     const head = h("header", { class: "panel-head" }, h("h3", {}, "SFTP"));
     if (this.termId === null || !this.pane) {
-      fill(panel, head, h("p", { class: "muted" }, "Focus a connected SSH pane to browse its files. SFTP reuses that pane's SSH connection."), this.transfers);
+      fill(panel, head, h("p", { class: "muted", role: "status" }, "Focus a connected SSH pane to browse its files. SFTP reuses that pane's SSH connection."), this.transfers);
       return;
     }
     const cwd = this.cwd.get(this.pane.uid) ?? "";
-    const pathInput = h("input", { value: cwd, spellcheck: "false", class: "mono" });
+    const ready = !!cwd && !this.loading && !this.error;
+    const view = this.captureView();
+    const pathInput = h("input", { value: this.pathDraft, spellcheck: "false", class: "mono", "aria-label": "Remote folder path", "data-focus-key": "path" });
+    pathInput.addEventListener("input", () => { this.pathDraft = pathInput.value; });
     pathInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") void this.refresh(pathInput.value);
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void this.refresh(pathInput.value); }
     });
-    const sel = this.selected;
-    const tb = h(
-      "div",
-      { class: "toolbar" },
-      h("button", { class: "tool", title: "Parent folder", onclick: () => this.refresh(parentOf(cwd)) }, icon("arrow-up", 15)),
-      h("button", { class: "tool", title: "Refresh", onclick: () => this.refresh(cwd) }, icon("refresh", 15)),
-      h("button", { class: "tool", title: "New folder", onclick: () => this.mkdir(cwd) }, icon("folder-plus", 15)),
-      h(
-        "button",
-        {
-          class: "tool",
-          title: "Upload files or a folder",
-          onclick: (ev: Event) =>
-            showMenu(ev as MouseEvent, [
-              { label: "Upload files...", action: () => this.pickUpload() },
-              { label: "Upload a folder...", action: () => this.pickUploadFolder() },
-            ]),
-        },
-        icon("upload", 15),
-      ),
-      h("button", { class: "tool", title: sel?.isDir ? "Download selected folder" : "Download selected item", disabled: !sel, onclick: () => sel && this.download(sel) }, icon("download", 15)),
-      h("button", { class: "tool", title: "Rename", disabled: !sel, onclick: () => sel && this.rename(sel) }, icon("edit", 15)),
-      h("button", { class: "tool", title: "Delete", disabled: !sel, onclick: () => sel && this.remove(sel) }, icon("trash", 15)),
+    const download = h("button", { class: "tool", title: "Download selected item", "data-focus-key": "download", disabled: !this.selected, onclick: () => this.selected && this.download(this.selected) }, icon("download", 15));
+    const rename = h("button", { class: "tool", title: "Rename selected item", "data-focus-key": "rename", disabled: !this.selected, onclick: () => this.selected && this.rename(this.selected) }, icon("edit", 15));
+    const remove = h("button", { class: "tool", title: "Delete selected item", "data-focus-key": "delete", disabled: !this.selected, onclick: () => this.selected && this.remove(this.selected) }, icon("trash", 15));
+    const tb = h("div", { class: "toolbar" },
+      h("button", { class: "tool", title: "Parent folder", "data-focus-key": "parent", disabled: !cwd || cwd === "/", onclick: () => this.refresh(parentOf(cwd)) }, icon("arrow-up", 15)),
+      h("button", { class: "tool", title: "Refresh", "data-focus-key": "refresh", onclick: () => this.refresh(pathInput.value) }, icon("refresh", 15)),
+      h("button", { class: "tool", title: "New folder", "data-focus-key": "mkdir", disabled: !ready, onclick: () => this.mkdir(cwd) }, icon("folder-plus", 15)),
+      h("button", { class: "tool", title: "Upload files or a folder", "data-focus-key": "upload", disabled: !ready,
+        onclick: (ev: Event) => showMenu(ev as MouseEvent, [
+          { label: "Upload files...", action: () => this.current(view) && this.cwd.get(view!.pane) === cwd && this.pickUpload() },
+          { label: "Upload a folder...", action: () => this.current(view) && this.cwd.get(view!.pane) === cwd && this.pickUploadFolder() },
+        ]) }, icon("upload", 15)), download, rename, remove,
     );
-    const rows = this.entries.map((e) => {
-      const row = h(
-        "div",
-        {
-          class: `file-row${e === this.selected ? " selected" : ""}`,
-          tabindex: 0,
-          onclick: () => {
-            this.selected = e;
-            this.render();
-          },
-          ondblclick: () => (e.isDir ? this.refresh(e.path) : this.download(e)),
-          oncontextmenu: (ev: Event) => {
-            this.selected = e;
-            this.render();
-            showMenu(ev as MouseEvent, [
-              ...(e.isDir ? [{ label: "Open", action: () => this.refresh(e.path) }] : []),
-              { label: e.isDir ? "Download folder..." : "Download...", action: () => this.download(e) },
-              { label: "Rename...", action: () => this.rename(e) },
-              { label: e.isDir ? "Delete folder..." : "Delete...", danger: true, action: () => this.remove(e) },
-            ]);
-          },
-          onkeydown: (ev: Event) => {
-            const k = (ev as KeyboardEvent).key;
-            if (k === "Enter") void (e.isDir ? this.refresh(e.path) : this.download(e));
-            if (k === "Delete") void this.remove(e);
-            if (k === "F2") void this.rename(e);
-          },
-          title: e.path,
-        },
-        h("span", { class: `ico${e.isDir ? " dir" : ""}` }, icon(e.isDir ? "folder" : e.isSymlink ? "link" : "file", 15)),
-        h("span", { class: "name" }, e.name),
-        h("span", { class: "size" }, e.isDir ? "" : fmtSize(e.size)),
-        h("span", { class: "mtime" }, e.mtime ? new Date(e.mtime * 1000).toLocaleString() : ""),
-      );
-      return row;
-    });
-    fill(panel, 
-      head,
-      h("div", { class: "muted small" }, `${this.pane.title}`),
-      pathInput,
-      tb,
-      this.error ? h("div", { class: "error" }, this.error) : null,
-      this.loading ? h("div", { class: "panel-loading" }, loader(18), "Loading...") : null,
-      h(
-        "div",
-        { class: `file-list${this.loading ? " loading" : ""}` },
-        cwd !== "/" ? h("div", { class: "file-row", ondblclick: () => this.refresh(parentOf(cwd)) }, h("span", { class: "ico dir" }, icon("folder", 15)), h("span", { class: "name" }, "..")) : null,
-        ...rows,
-      ),
-      h("p", { class: "muted small" }, "Drop files or folders here to upload them to this folder."),
-      this.transfers,
+    const list = h("div", { class: "file-list", role: "listbox", "aria-label": "Remote files and folders", "aria-busy": String(this.loading) });
+    const rows: HTMLElement[] = [];
+    const selectEntry = (entry: SftpEntry, focus = false) => {
+      this.selected = entry;
+      rows.forEach((r, i) => {
+        const selected = this.entries[i] === entry;
+        r.classList.toggle("selected", selected);
+        r.setAttribute("aria-selected", String(selected));
+        r.tabIndex = selected ? 0 : -1;
+        if (selected && focus) r.focus();
+      });
+      download.disabled = rename.disabled = remove.disabled = false;
+    };
+    if (ready) for (const [i, e] of this.entries.entries()) {
+      const currentRow = () => this.current(view) && this.entries.includes(e) && !this.loading;
+      const activate = () => currentRow() && (e.isDir ? this.refresh(e.path) : this.download(e));
+      const menu = (ev: MouseEvent | KeyboardEvent) => {
+        if (!currentRow()) return;
+        selectEntry(e, true);
+        showMenu(ev, [
+          ...(e.isDir ? [{ label: "Open", action: () => currentRow() && this.refresh(e.path) }] : []),
+          { label: e.isDir ? "Download folder..." : "Download...", action: () => currentRow() && this.download(e) },
+          { label: "Rename...", action: () => currentRow() && this.rename(e) },
+          { label: e.isDir ? "Delete folder..." : "Delete...", danger: true, action: () => currentRow() && this.remove(e) },
+        ]);
+      };
+      const row = h("div", {
+        class: `file-row${e === this.selected ? " selected" : ""}`,
+        role: "option", "aria-selected": String(e === this.selected), "aria-label": `${e.name}, ${e.isDir ? "folder" : fmtSize(e.size)}`,
+        "data-focus-key": `entry:${e.path}`, tabindex: e === this.selected || (!this.selected && i === 0) ? 0 : -1,
+        onclick: () => selectEntry(e, true), ondblclick: () => void activate(), oncontextmenu: (ev: Event) => menu(ev as MouseEvent),
+        onkeydown: (ev: Event) => {
+          const event = ev as KeyboardEvent;
+          const k = event.key;
+          if (keyboardMenu(event)) return menu(event);
+          const index = nextIndex(rows.length, i, k);
+          if (index !== null) { event.preventDefault(); event.stopPropagation(); selectEntry(this.entries[index], true); return; }
+          if (!["Enter", " ", "Delete", "F2"].includes(k)) return;
+          event.preventDefault(); event.stopPropagation();
+          if (event.repeat) return;
+          if (k === "Enter") void activate();
+          else if (k === " ") selectEntry(e, true);
+          else if (k === "Delete") void this.remove(e);
+          else void this.rename(e);
+        }, title: e.path,
+      }, h("span", { class: `ico${e.isDir ? " dir" : ""}` }, icon(e.isDir ? "folder" : e.isSymlink ? "link" : "file", 15)),
+      h("span", { class: "name" }, e.name), h("span", { class: "size" }, e.isDir ? "" : fmtSize(e.size)),
+      h("span", { class: "mtime" }, e.mtime ? new Date(e.mtime * 1000).toLocaleString() : ""));
+      rows.push(row);
+      list.append(row);
+    }
+    fill(panel, head, h("div", { class: "muted small" }, this.pane.title), pathInput, tb,
+      this.error ? h("div", { role: "alert", class: "error" }, this.error, h("p", {}, "Check the path or connection, then select Refresh.")) : null,
+      h("div", { role: "status", class: "small muted" }, this.loading ? loader(18) : null,
+        this.loading ? " Loading folder..." : this.error ? "Could not list this folder." : ready ? `${this.entries.length} items${this.entries.length ? "" : ". This folder is empty."}` : "Enter a remote folder path."),
+      ready && cwd !== "/" ? h("button", { "data-focus-key": "up", class: "file-parent", onclick: () => this.refresh(parentOf(cwd)) }, "..  Parent folder") : null,
+      list,
+      h("p", { class: "muted small" }, "Arrow keys select. Enter opens or downloads. Shift+F10 opens actions. Drop files here to upload."), this.transfers,
     );
+    restore();
   }
 
   private async mkdir(cwd: string) {
+    const context = this.captureView();
+    if (!context) return;
     const name = await promptDialog("New folder", `Create a folder in ${cwd}`, { validate: (v) => (!v || v.includes("/") || v === "." || v === ".." ? "Enter a plain folder name." : null) });
-    if (!name || this.termId === null) return;
-    await api.sftpMkdir(this.termId, cwd, name).catch((e) => toast(messageOf(e), "error"));
-    await this.refresh(cwd);
+    if (!name || !this.current(context)) return;
+    await api.sftpMkdir(context.term, cwd, name).catch((e) => toast(messageOf(e), "error"));
+    if (this.current(context)) await this.refresh(cwd);
   }
 
   private async rename(e: SftpEntry) {
+    const context = this.captureView();
+    if (!context) return;
     const n = await promptDialog("Rename", `New name for ${e.name}`, { value: e.name, validate: (v) => (!v || v.includes("/") || v === "." || v === ".." ? "Enter a plain name." : null) });
-    if (!n || n === e.name || this.termId === null) return;
-    await api.sftpRename(this.termId, e.path, n).catch((x) => toast(messageOf(x), "error"));
-    await this.refresh();
+    if (!n || n === e.name || !this.current(context)) return;
+    await api.sftpRename(context.term, e.path, n).catch((x) => toast(messageOf(x), "error"));
+    if (this.current(context)) await this.refresh();
   }
 
   private async remove(e: SftpEntry) {
+    const context = this.captureView();
+    if (!context) return;
     // A link to a folder is removed as a link; what it points to stays.
     const tree = e.isDir && !e.isSymlink;
     const ok = await confirmDelete(e.path, tree);
-    const id = this.termId;
-    if (!ok || id === null) return;
+    if (!ok || !this.current(context)) return;
+    const id = context.term;
     if (!tree) {
       await api.sftpRemove(id, e.path, false).catch((x) => toast(messageOf(x), "error"));
-      return this.refresh();
+      if (this.current(context)) await this.refresh();
+      return;
     }
     const tid = transferSeq++;
     const t = this.transferRow(`Delete ${e.name}`, tid, "items");
     try {
       const n = await api.sftpRemoveTree(id, tid, e.path, t.ch);
       t.txt.textContent = "done";
-      toast(`Deleted ${e.name} (${n} item${n === 1 ? "" : "s"}).`, "ok", 2500);
+      if (!this.tabs.isVaultLocked) toast(`Deleted ${e.name} (${n} item${n === 1 ? "" : "s"}).`, "ok", 2500);
     } catch (x) {
-      t.txt.textContent = messageOf(x);
-      if (errorOf(x).kind !== "cancelled") toast(messageOf(x), "error");
+      t.txt.textContent = errorOf(x).kind === "cancelled" ? "Cancelled" : messageOf(x);
+      if (!this.tabs.isVaultLocked && errorOf(x).kind !== "cancelled") toast(messageOf(x), "error");
     } finally {
       t.done();
     }
-    await this.refresh();
+    if (this.current(context)) await this.refresh();
   }
 
   private transferRow(label: string, transferId: number, unit: "bytes" | "items" = "bytes") {
-    const bar = h("progress", { max: 1, value: 0 });
+    const bar = h("progress", { max: 1, "aria-label": label });
     const txt = h("span", { class: "small" }, "Starting");
     const cur = h("div", { class: "small muted name" });
-    const row = h("div", { class: "transfer" }, h("div", { class: "small name" }, label), bar, txt, h("button", { class: "icon", title: "Cancel", onclick: () => api.sftpCancel(transferId) }, icon("x", 14)), cur);
+    let cancelling = false;
+    let finished = false;
+    const cancel = h("button", { class: "icon", title: "Cancel", "aria-label": `Cancel ${label}` }, icon("x", 14));
+    const status = h("div", { role: "status", class: "small transfer-status" });
+    cancel.onclick = async () => {
+      if (finished || cancelling) return;
+      cancelling = true;
+      cancel.disabled = true;
+      status.textContent = "Cancellation requested. Waiting for the transfer to stop.";
+      try { await api.sftpCancel(transferId); }
+      catch {
+        if (finished) return;
+        cancelling = false;
+        cancel.disabled = false;
+        status.textContent = "Could not request cancellation. Try again.";
+      }
+    };
+    const row = h("div", { class: "transfer" }, h("div", { class: "small name" }, label), bar, txt, cancel, cur, status);
     this.transfers.append(row);
     const ch = new Channel<Progress>();
     ch.onmessage = (p) => {
+      if (finished) return;
       bar.max = Math.max(1, p.total);
       bar.value = p.done;
       const amount = unit === "items" ? `${p.done} / ${p.total} items` : `${fmtSize(p.done)} / ${fmtSize(p.total)}`;
       txt.textContent = p.totalFiles !== undefined ? `${amount} · ${p.files ?? 0} / ${p.totalFiles} files` : amount;
       cur.textContent = p.name ?? "";
     };
-    return { ch, done: () => setTimeout(() => row.remove(), 1500), txt };
+    return { ch, done: () => { finished = true; cancel.disabled = true; status.textContent = txt.textContent ?? ""; setTimeout(() => row.remove(), 1500); }, txt };
   }
 
   private async download(e: SftpEntry) {
-    const id = this.termId;
-    if (id === null) return;
-    if (e.isDir) return this.downloadFolder(id, e);
+    const context = this.captureView();
+    if (!context) return;
+    const id = context.term;
+    if (e.isDir) return this.downloadFolder(context, e);
     const local = await api.pickSave("download", e.name).catch((x) => (toast(messageOf(x), "error"), null));
-    if (!local) return;
+    if (!local || !this.current(context)) return;
     const tid = transferSeq++;
     const t = this.transferRow(`Download ${e.name}`, tid);
     try {
       await api.sftpDownload(id, tid, e.path, local, t.ch);
       t.txt.textContent = "done";
-      toast(`Downloaded ${e.name}.`, "ok", 2500);
+      if (!this.tabs.isVaultLocked) toast(`Downloaded ${e.name}.`, "ok", 2500);
     } catch (x) {
-      t.txt.textContent = messageOf(x);
-      toast(messageOf(x), "error");
+      t.txt.textContent = errorOf(x).kind === "cancelled" ? "Cancelled" : messageOf(x);
+      if (!this.tabs.isVaultLocked && errorOf(x).kind !== "cancelled") toast(messageOf(x), "error");
     } finally {
       t.done();
     }
   }
 
   /** The folder is created inside the folder the user picks. */
-  private async downloadFolder(id: number, e: SftpEntry) {
+  private async downloadFolder(context: FileView, e: SftpEntry) {
     const dir = await api.pickFolder("download-folder").catch((x) => (toast(messageOf(x), "error"), null));
-    if (!dir) return;
+    if (!dir || !this.current(context)) return;
+    const id = context.term;
     const tid = transferSeq++;
     const t = this.transferRow(`Download ${e.name}/`, tid);
     try {
       const r = await api.sftpDownloadTree(id, tid, e.path, dir, t.ch);
       t.txt.textContent = "done";
-      toast(`Downloaded ${e.name}: ${r.files} file${r.files === 1 ? "" : "s"}, ${fmtSize(r.bytes)}.${skippedNote(r.skipped)}`, r.skipped.length ? "info" : "ok", r.skipped.length ? 8000 : 3000);
+      if (!this.tabs.isVaultLocked) toast(`Downloaded ${e.name}: ${r.files} file${r.files === 1 ? "" : "s"}, ${fmtSize(r.bytes)}.${skippedNote(r.skipped)}`, r.skipped.length ? "info" : "ok", r.skipped.length ? 8000 : 3000);
     } catch (x) {
-      t.txt.textContent = messageOf(x);
-      if (errorOf(x).kind !== "cancelled") toast(messageOf(x), "error");
+      t.txt.textContent = errorOf(x).kind === "cancelled" ? "Cancelled" : messageOf(x);
+      if (!this.tabs.isVaultLocked && errorOf(x).kind !== "cancelled") toast(messageOf(x), "error");
     } finally {
       t.done();
     }
@@ -338,41 +400,49 @@ export class SftpPanel {
   }
 
   private async pickUpload() {
+    const context = this.captureView();
+    const dir = this.pane && this.cwd.get(this.pane.uid);
     const p = await api.pickFiles("upload", true).catch((e) => (toast(messageOf(e), "error"), [] as string[]));
-    if (p.length) await this.uploadMany(p);
+    if (p.length && this.current(context) && dir === (this.pane && this.cwd.get(this.pane.uid))) await this.uploadMany(p);
   }
 
   private async pickUploadFolder() {
+    const context = this.captureView();
+    const dir = this.pane && this.cwd.get(this.pane.uid);
     const p = await api.pickFolder("upload-folder").catch((e) => (toast(messageOf(e), "error"), null));
-    if (p) await this.uploadMany([p]);
+    if (p && this.current(context) && dir === (this.pane && this.cwd.get(this.pane.uid))) await this.uploadMany([p]);
   }
 
   async uploadMany(paths: string[]) {
-    const id = this.termId;
-    if (id === null || !this.pane) return toast("Focus a connected SSH pane first.", "error");
+    const context = this.captureView();
+    if (!context || !this.pane) return toast("Focus a connected SSH pane first.", "error");
+    const id = context.term;
     const dir = this.cwd.get(this.pane.uid);
-    if (!dir) return;
+    if (!dir || this.loading || this.error) return;
     // "replace" / "skip" chosen with "for all remaining files".
     let remembered: "replace" | "skip" | null = null;
     for (const local of paths) {
       const name = baseName(local);
       let overwrite = remembered === "replace";
       for (;;) {
+        if (!this.current(context)) return;
         const tid = transferSeq++;
         const t = this.transferRow(`Upload ${name}`, tid);
         try {
           const r = await api.sftpUpload(id, tid, local, dir, overwrite, t.ch);
           t.txt.textContent = "done";
           t.done();
-          if (r.skipped.length) toast(`Uploaded ${name}: ${r.files} file${r.files === 1 ? "" : "s"}.${skippedNote(r.skipped)}`, "info", 8000);
+          if (!this.tabs.isVaultLocked && r.skipped.length) toast(`Uploaded ${name}: ${r.files} file${r.files === 1 ? "" : "s"}.${skippedNote(r.skipped)}`, "info", 8000);
           break;
         } catch (x) {
-          t.done();
+          if (!this.current(context)) { t.txt.textContent = "Connection changed"; t.done(); return; }
           if (errorOf(x).kind === "remoteExists" && !overwrite) {
-            t.txt.textContent = "already exists";
+            t.txt.textContent = "Already exists";
+            t.done();
             type Choice = "replace" | "skip" | "all-replace" | "all-skip" | "cancel";
             const isFolder = /folder/i.test(messageOf(x));
             const choice: Choice = remembered ?? (await this.askReplace(name, dir, paths.length > 1, isFolder));
+            if (!this.current(context)) return;
             if (choice.startsWith("all-")) remembered = choice === "all-replace" ? "replace" : "skip";
             if (choice === "cancel") return this.refresh(dir);
             if (choice.endsWith("replace")) {
@@ -381,13 +451,14 @@ export class SftpPanel {
             }
             break; // skip this file
           }
-          t.txt.textContent = messageOf(x);
+          t.txt.textContent = errorOf(x).kind === "cancelled" ? "Cancelled" : messageOf(x);
+          t.done();
           if (errorOf(x).kind === "cancelled") return this.refresh(dir);
           toast(`${name}: ${messageOf(x)}`, "error");
           break;
         }
       }
     }
-    await this.refresh(dir);
+    if (this.current(context)) await this.refresh(dir);
   }
 }

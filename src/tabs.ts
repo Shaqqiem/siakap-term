@@ -1,3 +1,8 @@
+import { BroadcastPanel } from "./broadcast-ui";
+import { validWorkspace, type WorkspaceNode } from "./workspace";
+import { sessionColor } from "./sessionorg";
+import { ConnectionAttempt } from "./connection";
+import { ConnectionScope, cycleIndex, PromptWaits } from "./workflow";
 // Tabs, each holding a binary split tree of terminal panes.
 import { actionFor } from "./keys";
 import { icon } from "./icons";
@@ -14,12 +19,14 @@ import { xtermTheme } from "./themes";
 import { play } from "./sound";
 import { attachTouch } from "./touch";
 import { aggregate, TabCommandStatus } from "./status";
-import { $, alertDialog, confirmDialog, field, h, modal, promptDialog, showMenu, toast, type MenuEntry } from "./ui";
+import { $, alertDialog, confirmDialog, field, h, isModalOpen, modal, promptDialog, showMenu, toast, type MenuEntry } from "./ui";
 
 export type PaneStatus = "connecting" | "connected" | "closed";
 
 export interface Pane {
   uid: number;
+  attempt: ConnectionAttempt;
+  retryTimer?: number;
   /** Find in the scrollback (Ctrl+Shift+F). */
   search?: SearchAddon;
   findBar?: HTMLElement;
@@ -163,6 +170,35 @@ export class TabManager {
   tabs: Tab[] = [];
   active: Tab | null = null;
   settings!: Settings;
+  private vaultLocked = false;
+  private connectionScope = new ConnectionScope();
+  /** Macro and screensaver state are provided by the application controller. */
+  broadcastAvailable: () => boolean = () => false;
+  private broadcast = new BroadcastPanel(
+    () => this.active && !this.activePage && !this.vaultLocked ? panesOf(this.active.root) : [],
+    () => !this.vaultLocked && !this.activePage && this.broadcastAvailable(),
+    () => { const p = this.focusedPane; if (p && !p.disposed) p.term.focus(); },
+  );
+
+  get broadcastActive() { return this.broadcast.active; }
+  configureBroadcast() { return this.broadcast.configure(); }
+  disarmBroadcast() { this.broadcast.disarm(); }
+
+
+  get isVaultLocked(): boolean { return this.vaultLocked; }
+
+  setVaultLocked(locked: boolean) {
+    this.vaultLocked = locked;
+    if (!locked) return;
+    this.connectionScope.invalidate();
+    this.promptWaiters.cancelAll();
+    this.disarmBroadcast();
+    for (const pane of this.allPanes()) {
+      this.clearRetry(pane);
+      if (pane.status === "connecting") this.failPane(pane, "Connection cancelled because the vault locked.");
+    }
+    this.renderTabs();
+  }
   private focusListeners: Listener<Pane | null>[] = [];
   private closeListeners: Listener<Pane>[] = [];
   onConnected: (pane: Pane) => void = () => {};
@@ -191,6 +227,7 @@ export class TabManager {
   }
 
   activatePage(p: Page) {
+    this.disarmBroadcast();
     this.activePage = p;
     for (const t of this.tabs) t.el.classList.add("hidden");
     for (const x of this.pages) x.el.classList.toggle("hidden", x !== p);
@@ -277,7 +314,7 @@ export class TabManager {
 
   // ------------------------------------------------------------ command status & prompts
 
-  private promptWaiters = new Map<Pane, () => void>();
+  private promptWaiters = new PromptWaits<Pane>();
   private clearTimers = new Map<Pane, number>();
 
   private attachStatus(pane: Pane) {
@@ -315,24 +352,19 @@ export class TabManager {
     // eslint-disable-next-line no-control-regex
     const clean = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
     pane.tail = (pane.tail + clean).slice(-4096);
-    this.promptWaiters.get(pane)?.();
+    this.promptWaiters.notify(pane);
   }
 
-  /** Resolve true once the pane shows a ready prompt ($ # > % ❯), false on timeout or close. */
-  waitForPrompt(pane: Pane, timeoutMs: number): Promise<boolean> {
-    const ready = () => /[$#>%❯]\s*$/.test(pane.tail);
-    if (ready()) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      const done = (v: boolean) => {
-        window.clearTimeout(timer);
-        window.clearInterval(poll);
-        this.promptWaiters.delete(pane);
-        resolve(v);
-      };
-      const timer = window.setTimeout(() => done(false), timeoutMs);
-      const poll = window.setInterval(() => (pane.disposed || pane.status === "closed") && done(false), 250);
-      this.promptWaiters.set(pane, () => ready() && done(true));
-    });
+  /** Capture the target before any async review, clipboard read or prompt wait. */
+  captureConnection(pane: Pane, allowConnecting = false): (() => boolean) | null {
+    if (this.vaultLocked) return null;
+    const valid = this.connectionScope.capture(pane, allowConnecting);
+    return valid ? () => !this.vaultLocked && valid() : null;
+  }
+
+  /** Only a prompt belonging to the captured connection can release startup commands. */
+  waitForPrompt(pane: Pane, timeoutMs: number, valid: () => boolean): Promise<boolean> {
+    return this.promptWaiters.wait(pane, valid, timeoutMs);
   }
 
   private tabsTimer: number | null = null;
@@ -366,7 +398,7 @@ export class TabManager {
     const search = new SearchAddon({ highlightLimit: 2000 });
     term.loadAddon(search);
     const el = h("div", { class: "pane" });
-    const pane: Pane = { search, uid: uidSeq++, termId: null, term, fit, el, kind, title, status: "connecting", tab: tab as Tab, disposed: false, pending: [], cmd: null, tail: "", decoder: new TextDecoder() };
+    const pane: Pane = { attempt: new ConnectionAttempt(), search, uid: uidSeq++, termId: null, term, fit, el, kind, title, status: "connecting", tab: tab as Tab, disposed: false, pending: [], cmd: null, tail: "", decoder: new TextDecoder() };
     this.attachStatus(pane);
 
     term.open(el);
@@ -459,7 +491,7 @@ export class TabManager {
     el.addEventListener("focusin", () => this.focus(pane));
     el.addEventListener("mousedown", () => this.focus(pane));
     el.addEventListener("contextmenu", (e) => this.paneMenu(pane, e), true);
-    const closeBtn = h("button", { class: "pane-close", title: "Close this pane (Ctrl+Shift+W)" }, icon("x", 13));
+    const closeBtn = h("button", { class: "pane-close", "aria-label": `Close ${pane.title} (pane ${pane.uid})`, title: "Close this pane (Ctrl+Shift+W)" }, icon("x", 13));
     closeBtn.addEventListener("mousedown", (e) => e.stopPropagation());
     closeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -495,7 +527,7 @@ export class TabManager {
         void api.clipboardWrite(this.copyText(sel)).then(() => toast("Copied.", "ok", 1200), () => toast("Clipboard is not available.", "error"));
         pane.term.clearSelection();
       } else if (pane.status !== "closed") {
-        api.clipboardRead().then((t) => this.guardedPaste(pane, t), () => toast("Clipboard is not available.", "error"));
+        this.pasteClipboard(pane);
       }
       return;
     }
@@ -506,7 +538,7 @@ export class TabManager {
       {
         label: "Paste",
         disabled: pane.status === "closed",
-        action: () => api.clipboardRead().then((t) => this.guardedPaste(pane, t), () => toast("Clipboard is not available.", "error")),
+        action: () => this.pasteClipboard(pane),
       },
       { label: "Select all", action: () => pane.term.selectAll() },
       { label: "Find...", action: () => this.openFind(pane) },
@@ -598,10 +630,24 @@ export class TabManager {
     this.renderTabs();
   }
 
+  private clearRetry(pane: Pane) {
+    if (pane.retryTimer !== undefined) window.clearTimeout(pane.retryTimer);
+    pane.retryTimer = undefined;
+  }
+
   private reconnectPane(pane: Pane) {
-    if (pane.status !== "closed" || !pane.reconnect || pane.disposed) return;
+    if (pane.status !== "closed" || !pane.reconnect || pane.disposed || this.vaultLocked) return;
+    if (pane.tab === this.active) this.disarmBroadcast();
+    this.clearRetry(pane);
+    pane.attempt.invalidate();
+    this.promptWaiters.cancel(pane);
+    pane.decoder = new TextDecoder();
+    pane.tail = "";
+    pane.sentSize = undefined;
+    const old = pane.termId;
     pane.status = "connecting";
     pane.termId = null;
+    if (old !== null) void api.termClose(old).catch(() => {});
     pane.term.write("\r\n");
     this.renderTabs();
     pane.reconnect();
@@ -609,6 +655,7 @@ export class TabManager {
 
   private keyHandler(pane: Pane, e: KeyboardEvent): boolean {
     if (e.type !== "keydown") return true;
+    if (this.broadcastActive) this.disarmBroadcast();
     if (e.key === "Enter" && !e.repeat && pane.status === "connected") play("enter");
     const act = actionFor(e, "terminal");
     if (act === "copy") {
@@ -625,7 +672,7 @@ export class TabManager {
     }
     if (act === "paste") {
       e.preventDefault();
-      api.clipboardRead().then((t) => this.guardedPaste(pane, t), () => toast("Clipboard is not available.", "error"));
+      this.pasteClipboard(pane);
       return false;
     }
     if (act === "find") {
@@ -687,15 +734,19 @@ export class TabManager {
     for (const f of bad) toast(`${f.text} didn't start: ${f.error ?? "unknown error"}`, "error", 10000);
   }
 
-  private promptChannel(pane: Pane, session: RedactedSession): Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }> {
+  private promptChannel(pane: Pane, session: RedactedSession, attempt: number): Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }> {
     const ch = new Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>();
     ch.onmessage = async (msg) => {
+      if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) {
+        if ("id" in msg) void api.sshPromptAnswer(msg.id, null).catch(() => {});
+        return;
+      }
       if ("forwards" in msg) return this.showForwards(pane, msg.forwards);
       if ("touch" in msg) return this.touchNotice(pane, msg.touch);
       const req = msg;
       if (pane.disposed) return void api.sshPromptAnswer(req.id, null).catch(() => {});
       const answers = await signInDialog(req, `${session.user}@${session.host}`);
-      api.sshPromptAnswer(req.id, answers).catch(() => {});
+      api.sshPromptAnswer(req.id, pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked ? null : answers).catch(() => {});
     };
     return ch;
   }
@@ -823,7 +874,7 @@ export class TabManager {
           body: h(
             "div",
             { class: "form" },
-            h("p", { class: "muted small" }, count, ` Change anything you need first. Enter pastes, Shift+Enter adds a new line. Pastes into ${pane.title}.`),
+            h("p", { class: "muted small" }, count, ` Change anything you need first. Enter pastes, Shift+Enter adds a new line. Pastes into ${pane.title} (pane ${pane.uid}).`),
             box,
           ),
           actions: [h("button", { "data-f": "paste-cancel", onclick: () => close(null) }, "Cancel"), h("button", { class: "primary", "data-f": "paste-ok", onclick: done }, "Paste")],
@@ -834,8 +885,19 @@ export class TabManager {
     );
   }
 
-  async guardedPaste(pane: Pane, text: string) {
-    if (!text || pane.status === "closed") return;
+  private async pasteClipboard(pane: Pane) {
+    this.disarmBroadcast();
+    const valid = this.captureConnection(pane, true);
+    if (!valid) return;
+    let text: string;
+    try { text = await api.clipboardRead(); }
+    catch { if (valid()) toast("Clipboard is not available.", "error"); return; }
+    await this.guardedPaste(pane, text, valid);
+  }
+
+  async guardedPaste(pane: Pane, text: string, valid = this.captureConnection(pane, true)) {
+    if (!text || !valid?.()) return;
+    this.disarmBroadcast();
     // A single line copied with its line break would run at once: drop the break.
     if (this.settings?.trimPasteNewline !== false && /^[^\r\n]*(\r?\n)+$/.test(text)) text = text.replace(/(\r?\n)+$/, "");
     if (this.settings.confirmMultilinePaste && /[\r\n]/.test(text)) {
@@ -843,6 +905,8 @@ export class TabManager {
       if (edited === null) return;
       text = edited;
     }
+    // A review or clipboard read may finish after a reconnect or lock/reunlock.
+    if (!valid()) return;
     pane.term.paste(text);
     pane.term.focus();
   }
@@ -874,28 +938,37 @@ export class TabManager {
     return [p.term.cols, p.term.rows];
   }
 
-  private wireChannel(pane: Pane): Channel<TermOut> {
+  private wireChannel(pane: Pane, attempt: number): Channel<TermOut> {
     const ch = new Channel<TermOut>();
     ch.onmessage = (m) => {
-      if (pane.disposed) return;
+      if (pane.disposed || !pane.attempt.current(attempt)) return;
       if (m.kind === "data") {
         const bytes = b64ToBytes(m.b64);
         pane.term.write(bytes);
         this.observeOutput(pane, pane.decoder.decode(bytes, { stream: true }));
       } else {
+        if (!pane.attempt.end(attempt)) return;
+        this.promptWaiters.cancel(pane);
+        if (pane.tab === this.active) this.disarmBroadcast();
+        pane.pending = [];
         pane.status = "closed";
+        this.touchNotice(pane, null);
         record("info", `Terminal ${pane.uid} (${pane.kind}) ended${m.code !== null ? ` with code ${m.code}` : " (connection dropped)"}`);
         pane.cmd?.closed();
         pane.term.write(`\r\n\x1b[2m[${pane.kind === "ssh" ? "connection closed" : pane.kind === "serial" ? "port closed" : "process exited"}${m.code !== null ? ` with code ${m.code}` : ""}. Press R to reconnect or Enter to close.]\x1b[0m\r\n`);
         this.renderTabs();
         this.closeListeners.forEach((l) => l(pane));
         // A dropped SSH connection (no exit code, so not a normal "exit"): try again.
-        if (pane.kind === "ssh" && m.code === null && this.settings?.autoReconnect && pane.reconnect && (pane.retries ?? 0) < 3) {
+        if (!this.vaultLocked && pane.kind === "ssh" && m.code === null && this.settings?.autoReconnect && pane.reconnect && (pane.retries ?? 0) < 3) {
           pane.retries = (pane.retries ?? 0) + 1;
           pane.term.write(`\x1b[2m[Reconnecting in 3 seconds (try ${pane.retries} of 3)...]\x1b[0m\r\n`);
-          window.setTimeout(() => {
-            if (!pane.disposed && pane.status === "closed") this.reconnectPane(pane);
+          this.clearRetry(pane);
+          pane.retryTimer = window.setTimeout(() => {
+            pane.retryTimer = undefined;
+            if (!pane.disposed && pane.attempt.latest(attempt) && pane.status === "closed" && this.settings?.autoReconnect && !this.vaultLocked) this.reconnectPane(pane);
+            this.renderTabs();
           }, 3000);
+          this.renderTabs();
         }
       }
     };
@@ -914,13 +987,14 @@ export class TabManager {
   }
 
   private async connectSerial(pane: Pane) {
+    const attempt = pane.attempt.begin();
     const config = pane.serial!;
     pane.term.write(`\x1b[2mOpening ${serialSummary(config)}... \x1b[0m\r\n\x1b[2mPress Enter if nothing appears. Ctrl+Shift+B sends a break.\x1b[0m\r\n`);
     try {
-      pane.termId = await api.termOpenSerial(config, this.wireChannel(pane));
-      this.markConnected(pane);
+      const id = await api.termOpenSerial(config, this.wireChannel(pane, attempt));
+      this.acceptOpen(pane, attempt, id);
     } catch (e) {
-      this.failPane(pane, friendlyError("serial", errorOf(e).message, config.port));
+      if (!pane.disposed && pane.attempt.current(attempt)) this.failPane(pane, friendlyError("serial", errorOf(e).message, config.port));
     }
   }
 
@@ -943,12 +1017,13 @@ export class TabManager {
   }
 
   private async connectLocal(pane: Pane) {
+    const attempt = pane.attempt.begin();
     try {
       const [cols, rows] = this.sizeForOpen(pane);
-      pane.termId = await api.termOpenLocal(pane.shellId ?? "", cols, rows, this.wireChannel(pane));
-      this.markConnected(pane);
+      const id = await api.termOpenLocal(pane.shellId ?? "", cols, rows, this.wireChannel(pane, attempt));
+      this.acceptOpen(pane, attempt, id);
     } catch (e) {
-      this.failPane(pane, errorOf(e).message);
+      if (!pane.disposed && pane.attempt.current(attempt)) this.failPane(pane, errorOf(e).message);
     }
   }
 
@@ -965,26 +1040,35 @@ export class TabManager {
     pane.term.write(`\x1b[2mConnecting to ${session.user}@${target}...\x1b[0m\r\n`);
     let password: string | undefined;
     let passphrase: string | undefined;
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let retry = 0; retry < 6; retry++) {
+      if (pane.disposed || this.vaultLocked) return;
+      const attempt = pane.attempt.begin();
       try {
         const [cols, rows] = this.sizeForOpen(pane);
-        pane.termId = await api.termOpenSsh(session.id, cols, rows, this.wireChannel(pane), this.promptChannel(pane, session), password, passphrase);
+        const channel = this.wireChannel(pane, attempt);
+        const prompts = this.promptChannel(pane, session, attempt);
+        const id = await (session.id === ""
+          ? api.termOpenSshQuick(session.host, session.user, session.port, cols, rows, channel, prompts, password)
+          : api.termOpenSsh(session.id, cols, rows, channel, prompts, password, passphrase));
         password = passphrase = undefined;
-        this.markConnected(pane);
+        this.acceptOpen(pane, attempt, id);
         return;
       } catch (raw) {
         const e = errorOf(raw);
-        if (pane.disposed) return;
+        if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
         if (e.kind === "hostKeyUnknown") {
           if (await this.askTrust(e.host!, e.port!, e.keyType!, e.fingerprint!)) {
+            if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
             try {
               await api.trustHostKey(e.host!, e.port!, e.fingerprint!, e.publicKey!);
+              if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
               continue;
             } catch (e2) {
-              this.failPane(pane, errorOf(e2).message);
+              if (!pane.disposed && pane.attempt.current(attempt)) this.failPane(pane, errorOf(e2).message);
               return;
             }
           }
+          if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
           this.failPane(pane, "Host key not trusted; connection aborted.");
           return;
         }
@@ -996,12 +1080,14 @@ export class TabManager {
         if (e.kind === "cancelled") return this.failPane(pane, "Sign-in cancelled.");
         if (e.kind === "passwordRequired") {
           const pw = await promptDialog("Password", e.message, { password: true });
+          if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
           if (pw === null) return this.failPane(pane, "Cancelled.");
           password = pw;
           continue;
         }
-        if (e.kind === "passphraseRequired") {
+        if (e.kind === "passphraseRequired" && session.id !== "") {
           const pp = await promptDialog("Key passphrase", `Passphrase for ${session.keyPath}`, { password: true });
+          if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
           if (pp === null) return this.failPane(pane, "Cancelled.");
           passphrase = pp;
           continue;
@@ -1012,6 +1098,7 @@ export class TabManager {
             `The username or password wasn't accepted. Enter the password for ${session.user}@${session.host} to try again.`,
             { password: true, okLabel: "Try again" },
           );
+          if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) return;
           if (pw === null) return this.failPane(pane, "Cancelled.");
           password = pw;
           continue;
@@ -1058,6 +1145,15 @@ export class TabManager {
     );
   }
 
+  private acceptOpen(pane: Pane, attempt: number, id: number) {
+    if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) {
+      void api.termClose(id).catch(() => {});
+      return;
+    }
+    pane.termId = id;
+    this.markConnected(pane);
+  }
+
   private markConnected(pane: Pane) {
     pane.status = "connected";
     record("info", `Terminal ${pane.uid} (${pane.kind}) connected`);
@@ -1078,8 +1174,14 @@ export class TabManager {
   }
 
   private failPane(pane: Pane, msg: string, danger = false) {
+    if (pane.disposed) return;
+    if (pane.tab === this.active) this.disarmBroadcast();
+    pane.attempt.invalidate();
+    this.promptWaiters.cancel(pane);
+    this.clearRetry(pane);
+    this.touchNotice(pane, null);
     pane.status = "closed";
-    record("error", `Terminal ${pane.uid} (${pane.kind}) failed to open: ${msg}`);
+    record("error", `Terminal ${pane.uid} (${pane.kind}) failed to open`);
     pane.pending = [];
     const [main, details] = msg.split("\n(Details: ");
     const hint = pane.reconnect && !danger ? "Press R to try again or Enter to close." : "Press Enter to close.";
@@ -1093,7 +1195,49 @@ export class TabManager {
 
   // ------------------------------------------------------------ layout
 
+  snapshotWorkspace(): WorkspaceNode | null {
+    if (!this.active || this.activePage) return null;
+    const capture = (n: SplitNode): WorkspaceNode => n.type === "split"
+      ? { type: "split", dir: n.dir, ratio: n.ratio, a: capture(n.a), b: capture(n.b) }
+      : { type: "leaf", session: n.type === "leaf" ? n.pane.session?.id || null : null };
+    return capture(this.active.root);
+  }
+
+  /** Restore closed panes only. No process or network opens until explicit reconnect. */
+  restoreWorkspace(name: string, root: WorkspaceNode, sessions: RedactedSession[]) {
+    if (this.vaultLocked || !validWorkspace(root)) return toast("Cannot restore this workspace.", "error");
+    const tab: Tab = { uid: uidSeq++, root: null as unknown as SplitNode, focused: null as unknown as Pane,
+      el: h("div", { class: "tab-content" }), tabEl: h("div", { class: "tab" }), customTitle: name };
+    const build = (n: WorkspaceNode): SplitNode => {
+      if (n.type === "split") return { ...n, a: build(n.a), b: build(n.b) };
+      const session = sessions.find(s => s.id === n.session);
+      if (!session && tab.focused) return this.makeSlot(tab);
+      const pane = this.makePane(session?.kind ?? "local", session?.name ?? "Empty workspace pane", tab);
+      pane.status = "closed";
+      if (session) {
+        pane.session = session;
+        pane.shellId = session.shell;
+        pane.serial = session.serial;
+        pane.reconnect = () => {
+          if (session.kind === "ssh") void this.connectSsh(pane);
+          else if (session.kind === "serial") void this.connectSerial(pane);
+          else void this.connectLocal(pane);
+        };
+        pane.term.write("Workspace restored disconnected. Press R to connect or Enter to close.\r\n");
+      } else {
+        pane.term.write("No saved session for this pane. Split or open a saved session to continue.\r\n");
+      }
+      if (!tab.focused) tab.focused = pane;
+      return { type: "leaf", pane };
+    };
+    tab.root = build(root);
+    this.tabs.push(tab);
+    this.workspace.append(tab.el);
+    this.activate(tab);
+  }
+
   private place(pane: Pane, where: Where): Pane {
+    this.disarmBroadcast();
     // A split tab with an empty pane: open there instead of in a new tab.
     if (where === "tab" && this.active) {
       const slots = slotsOf(this.active.root);
@@ -1151,6 +1295,7 @@ export class TabManager {
   }
 
   private selectSlot(slot: Slot) {
+    this.disarmBroadcast();
     this.targetSlot = slot;
     slot.tab.el.querySelectorAll(".pane-slot").forEach((el) => el.classList.toggle("target", el === slot.el));
   }
@@ -1168,6 +1313,7 @@ export class TabManager {
   }
 
   private fillSlot(slot: Slot, pane: Pane): Pane {
+    this.disarmBroadcast();
     const tab = slot.tab;
     tab.root = replaceNode(tab.root, slot, { type: "leaf", pane });
     pane.tab = tab;
@@ -1187,6 +1333,7 @@ export class TabManager {
 
   /** Move an open pane (from any tab) into an empty pane. */
   movePane(pane: Pane, slot: Slot) {
+    this.disarmBroadcast();
     const src = pane.tab;
     const dst = slot.tab;
     const leaf = leafOf(src.root, pane);
@@ -1210,6 +1357,7 @@ export class TabManager {
 
   /** Close an empty pane. */
   removeSlot(slot: Slot) {
+    this.disarmBroadcast();
     const tab = slot.tab;
     const rest = removeNode(tab.root, (n) => n === slot);
     slot.el.remove();
@@ -1223,6 +1371,7 @@ export class TabManager {
 
   /** Put an empty pane next to `pane`. */
   splitEmpty(pane: Pane, dir: "h" | "v") {
+    this.disarmBroadcast();
     const tab = pane.tab;
     if (cellsOf(tab.root) >= MAX_PANES) return toast(`A tab holds up to ${MAX_PANES} panes.`, "info");
     const leaf = leafOf(tab.root, pane);
@@ -1241,6 +1390,7 @@ export class TabManager {
    * again does nothing.
    */
   layout(kind: "h" | "v" | "grid"): boolean {
+    this.disarmBroadcast();
     const p = this.focusedPane;
     if (!p) return false;
     const tab = p.tab;
@@ -1311,8 +1461,19 @@ export class TabManager {
     requestAnimationFrame(() => topLeft.term.focus());
   }
 
+  cyclePane(direction: 1 | -1) {
+    if (!this.active || this.activePage) return;
+    const panes = panesOf(this.active.root).filter((p) => !p.disposed);
+    const index = cycleIndex(panes.length, panes.indexOf(this.active.focused), direction);
+    if (index === null) return;
+    const pane = panes[index];
+    this.focus(pane);
+    pane.term.focus();
+  }
+
   focus(pane: Pane) {
     if (pane.disposed) return;
+    this.disarmBroadcast();
     const changed = this.active !== pane.tab || pane.tab.focused !== pane;
     pane.tab.focused = pane;
     if (this.active !== pane.tab) this.activate(pane.tab);
@@ -1324,6 +1485,7 @@ export class TabManager {
   }
 
   activate(tab: Tab) {
+    this.disarmBroadcast();
     // Opening a tab means its command results have been seen.
     for (const p of panesOf(tab.root)) {
       const st = p.cmd?.state;
@@ -1354,8 +1516,12 @@ export class TabManager {
 
   async closePane(pane: Pane) {
     if (pane.disposed) return;
+    if (pane.tab === this.active) this.disarmBroadcast();
     play("close");
     pane.disposed = true;
+    pane.attempt.invalidate();
+    this.promptWaiters.cancel(pane);
+    this.clearRetry(pane);
     if (pane.termId !== null) api.termClose(pane.termId).catch(() => {});
     pane.status = "closed";
     this.closeListeners.forEach((l) => l(pane));
@@ -1481,7 +1647,7 @@ export class TabManager {
   /** Drag a tab sideways to move it. */
   private bindTabDrag(el: HTMLElement) {
     el.addEventListener("pointerdown", (down) => {
-      if (down.button !== 0 || (down.target as HTMLElement).closest("button")) return;
+      if (down.button !== 0 || (down.target as HTMLElement).closest(".tab-close")) return;
       const sx = down.clientX;
       const els = ([...this.tabbar.children] as HTMLElement[]).filter((x) => !x.classList.contains("page-tab"));
       const rects = els.map((x) => x.getBoundingClientRect());
@@ -1528,6 +1694,9 @@ export class TabManager {
   }
 
   renderTabs() {
+    this.broadcast.validate();
+    const oldFocus = document.activeElement;
+    const focusKey = oldFocus instanceof HTMLElement && this.tabbar.contains(oldFocus) ? oldFocus.dataset.tabFocus : undefined;
     this.tabbar.replaceChildren(
       ...this.tabs.map((t) => {
         const panes = panesOf(t.root);
@@ -1542,15 +1711,19 @@ export class TabManager {
         const dotTitle =
           shown === "cmd-running" ? "Command running" : shown === "cmd-success" ? `Success: ${detail ?? ""}` : shown === "cmd-error" ? `Failure: ${detail ?? ""}` : status === "connected" ? "Connected" : status === "connecting" ? "Connecting" : "Closed";
         const base = t.customTitle ?? ((this.settings?.programTitles && t.focused.programTitle) || t.focused.title);
-        const label = base + (panes.length > 1 ? ` (${panes.length})` : "");
+        const label = base + (t.focused.session?.environment ? ` [${t.focused.session.environment}]` : "") + (panes.length > 1 ? ` (${panes.length})` : "");
+        const selected = t === this.active && !this.activePage;
+        const recording = panes.some((p) => p.logPath);
+        const description = `${label} — ${dotTitle}${panes.some((p) => p.retryTimer !== undefined) ? " (reconnect scheduled)" : ""}${recording ? " (recording)" : ""}`;
+        const marker = shown === "connecting" ? Object.assign(loader(10), { title: dotTitle }) : h("span", { class: `dot ${shown}`, title: dotTitle });
+        marker.setAttribute("aria-hidden", "true");
         const el = h(
           "div",
-          { class: `tab${t === this.active && !this.activePage ? " active" : ""}${t.bell ? " tab-bell" : ""}${shownTabs.has(t) ? "" : " tab-enter"}`, title: label, onclick: () => this.activate(t) },
-          shown === "connecting" ? Object.assign(loader(10), { title: dotTitle }) : h("span", { class: `dot ${shown}`, title: dotTitle }),
-          h("span", { class: "tab-title" }, label),
-          panes.some((p) => p.logPath) ? h("span", { class: "tab-rec", title: "Logging to a file" }, "REC") : null,
+          { class: `tab ${sessionColor(t.focused.session?.color)}${selected ? " active" : ""}${t.bell ? " tab-bell" : ""}${shownTabs.has(t) ? "" : " tab-enter"}`, title: description, onclick: () => this.activate(t) },
+          h("button", { class: "tab-select", type: "button", "aria-pressed": String(selected), "aria-label": description, "data-tab-focus": `term-${t.uid}-select` },
+            marker, h("span", { class: "tab-title" }, label), recording ? h("span", { class: "tab-rec", title: "Logging to a file" }, "REC") : null),
           h("button", {
-            class: "tab-close",
+            class: "tab-close", type: "button", "aria-label": `Close tab ${label}`, "data-tab-focus": `term-${t.uid}-close`,
             title: "Close tab",
             onclick: (e: Event) => {
               e.stopPropagation();
@@ -1571,9 +1744,8 @@ export class TabManager {
         const el = h(
           "div",
           { class: `tab page-tab${p === this.activePage ? " active" : ""}${shownTabs.has(p) ? "" : " tab-enter"}`, title: p.title, "data-page-tab": p.id, onclick: () => this.activatePage(p) },
-          icon(p.icon, 14),
-          h("span", { class: "tab-title" }, p.title),
-          h("button", { class: "tab-close", title: `Close ${p.title}`, onclick: (e: Event) => (e.stopPropagation(), this.closePage(p)) }, icon("x", 13)),
+          h("button", { class: "tab-select", type: "button", "aria-pressed": String(p === this.activePage), "aria-label": p.title, "data-tab-focus": `page-${p.id}-select` }, icon(p.icon, 14), h("span", { class: "tab-title" }, p.title)),
+          h("button", { class: "tab-close", type: "button", "aria-label": `Close ${p.title}`, "data-tab-focus": `page-${p.id}-close`, title: `Close ${p.title}`, onclick: (e: Event) => (e.stopPropagation(), this.closePage(p)) }, icon("x", 13)),
         );
         el.addEventListener("auxclick", (e) => (e as MouseEvent).button === 1 && this.closePage(p));
         el.addEventListener("contextmenu", (e) => showMenu(e, [{ label: `Close ${p.title}`, action: () => this.closePage(p) }]));
@@ -1581,6 +1753,13 @@ export class TabManager {
         return el;
       }),
     );
+    // Status changes rebuild the tab strip. Keep keyboard focus on the same control
+    // (or the selected tab if it was closed), never restore behind a modal or lock.
+    if (focusKey && !this.vaultLocked && !isModalOpen()) {
+      const buttons = Array.from(this.tabbar.querySelectorAll<HTMLButtonElement>("button[data-tab-focus]"));
+      const restore = buttons.find(b => b.dataset.tabFocus === focusKey) ?? buttons.find(b => b.getAttribute("aria-pressed") === "true");
+      restore?.focus({ preventScroll: true });
+    }
     this.refreshSlots();
   }
 }

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -218,6 +218,37 @@ pub fn touch(st: State<'_, AppState>) {
     st.touch();
 }
 
+// ---------------------------------------------------------------- workspaces
+
+#[tauri::command]
+pub fn workspaces_list(st: State<'_, AppState>) -> Res<Vec<siakap_core::model::Workspace>> {
+    Ok(st.vault().data()?.workspaces.clone())
+}
+
+#[tauri::command]
+pub fn workspace_save(st: State<'_, AppState>, name: String, root: siakap_core::model::WorkspaceNode) -> Res<()> {
+    let name = validate_name(&name)?;
+    root.validate(0)?;
+    st.vault().update(|d| {
+        if d.workspaces.len() >= 64 {
+            return Err(CoreError::invalid("At most 64 workspaces can be saved."));
+        }
+        if d.workspaces.iter().any(|w| w.name.eq_ignore_ascii_case(&name)) {
+            return Err(CoreError::invalid("A workspace with that name already exists."));
+        }
+        d.workspaces.push(siakap_core::model::Workspace { id: new_id(), name, root });
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn workspace_delete(st: State<'_, AppState>, id: String) -> Res<()> {
+    st.vault().update(|d| {
+        d.workspaces.retain(|w| w.id != id);
+        Ok(())
+    })
+}
+
 // ---------------------------------------------------------------- sessions
 
 #[tauri::command]
@@ -253,6 +284,7 @@ pub struct SessionInput {
 pub fn session_save(st: State<'_, AppState>, input: SessionInput) -> Res<String> {
     let SessionInput { mut session, password, clear_password } = input;
     let password = password.map(Zeroizing::new);
+    session.validate_organization()?;
     session.name = validate_name(&session.name)?;
     session.folder = normalize_folder(&session.folder)?;
     match session.kind {
@@ -656,12 +688,12 @@ pub async fn pick_files(
     purpose: String,
     multiple: bool,
 ) -> Res<Vec<String>> {
-    st.ensure_unlocked()?;
+    let generation = st.open_generation()?;
     // Debug builds only: automated tests can't click a native dialog.
     #[cfg(debug_assertions)]
     if let Some(f) = std::env::var_os("SIAKAP_TEST_OPEN_FILE") {
         let p = PathBuf::from(f);
-        st.grant([p.clone()]);
+        st.grant_for_generation(generation, [p.clone()])?;
         return Ok(vec![p.to_string_lossy().to_string()]);
     }
     let dlg = dialog_for(&app, &purpose)?;
@@ -675,7 +707,7 @@ pub async fn pick_files(
     .await
     .map_err(|e| CoreError::Io { message: e.to_string() })?;
     let paths: Vec<PathBuf> = picked.into_iter().filter_map(|f| f.into_path().ok()).collect();
-    st.grant(paths.clone());
+    st.grant_for_generation(generation, paths.clone())?;
     Ok(paths.into_iter().map(|p| p.to_string_lossy().to_string()).collect())
 }
 
@@ -683,7 +715,7 @@ pub async fn pick_files(
 #[tauri::command]
 pub async fn pick_folder(app: tauri::AppHandle, st: State<'_, AppState>, purpose: String) -> Res<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
-    st.ensure_unlocked()?;
+    let generation = st.open_generation()?;
     let title = match purpose.as_str() {
         "upload-folder" => "Upload a folder",
         "download-folder" => "Download into this folder",
@@ -695,7 +727,7 @@ pub async fn pick_folder(app: tauri::AppHandle, st: State<'_, AppState>, purpose
         std::env::var_os(if purpose == "upload-folder" { "SIAKAP_TEST_OPEN_FOLDER" } else { "SIAKAP_TEST_SAVE_DIR" })
     {
         let p = PathBuf::from(dir);
-        st.grant([p.clone()]);
+        st.grant_for_generation(generation, [p.clone()])?;
         return Ok(Some(p.to_string_lossy().to_string()));
     }
     let dlg = app.dialog().file().set_title(title);
@@ -703,7 +735,7 @@ pub async fn pick_folder(app: tauri::AppHandle, st: State<'_, AppState>, purpose
         .await
         .map_err(|e| CoreError::Io { message: e.to_string() })?;
     let Some(path) = picked.and_then(|f| f.into_path().ok()) else { return Ok(None) };
-    st.grant([path.clone()]);
+    st.grant_for_generation(generation, [path.clone()])?;
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
@@ -715,13 +747,13 @@ pub async fn pick_save(
     purpose: String,
     default_name: String,
 ) -> Res<Option<String>> {
-    st.ensure_unlocked()?;
+    let generation = st.open_generation()?;
     let name: String = default_name.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).take(200).collect();
     // Debug builds only: automated tests can't click a native dialog.
     #[cfg(debug_assertions)]
     if let Some(dir) = std::env::var_os("SIAKAP_TEST_SAVE_DIR") {
         let p = PathBuf::from(dir).join(&name);
-        st.grant([p.clone()]);
+        st.grant_for_generation(generation, [p.clone()])?;
         return Ok(Some(p.to_string_lossy().to_string()));
     }
     let dlg = dialog_for(&app, &purpose)?.set_file_name(name);
@@ -729,7 +761,7 @@ pub async fn pick_save(
         .await
         .map_err(|e| CoreError::Io { message: e.to_string() })?;
     let Some(path) = picked.and_then(|f| f.into_path().ok()) else { return Ok(None) };
-    st.grant([path.clone()]);
+    st.grant_for_generation(generation, [path.clone()])?;
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
@@ -835,11 +867,14 @@ pub fn trust_host_key(
     let host = validate_host(&host)?.to_ascii_lowercase();
     // Only a key that a server actually presented in a refused connection can
     // be trusted, so the web view can't plant an arbitrary key.
+    // Consume the pending key and persist the trust decision in one unlocked lifetime.
+    let mut v = st.vault();
+    v.data()?;
     match st.take_pending_host_key(&host, port) {
         Some(k) if k.trim() == public_key.trim() => {}
         _ => return Err(CoreError::invalid("Connect to the server again, then confirm its fingerprint.")),
     }
-    st.vault().update(|d| match ssh::check_host_key(&d.known_hosts, &host, port, &presented) {
+    v.update(|d| match ssh::check_host_key(&d.known_hosts, &host, port, &presented) {
         ssh::HostKeyVerdict::Trusted => Ok(()),
         ssh::HostKeyVerdict::Changed(_) => Err(CoreError::invalid(
             "A different key is already stored for this host. Remove it in Settings → Known hosts first.",
@@ -893,11 +928,11 @@ pub async fn term_open_local(
     rows: u16,
     channel: Channel<TermOut>,
 ) -> Res<u32> {
-    st.ensure_unlocked()?;
+    let generation = st.open_generation()?;
     let info = pty::find_shell(&shell)?;
     let log = LogSlot::default();
     let p = LocalPty::spawn(&info, cols, rows, sink_for(channel, log.clone()))?;
-    Ok(st.add_term(Term::Local(p), log))
+    register_open(&st, generation, Term::Local(p), log).await
 }
 
 /// Connect a saved SSH session. `password`/`passphrase` are only for one-off
@@ -915,9 +950,9 @@ pub async fn term_open_ssh(
     passphrase: Option<String>,
     prompts: Channel<serde_json::Value>,
 ) -> Res<u32> {
-    st.ensure_unlocked()?;
-    let prompter = kbd_prompter(app.clone(), prompts.clone());
-    let touch = touch_notice(app.clone(), prompts.clone());
+    let generation = st.open_generation()?;
+    let prompter = kbd_prompter(app.clone(), generation, prompts.clone());
+    let touch = touch_notice(app.clone(), generation, prompts.clone());
     let (params, forwards) = {
         let v = st.vault();
         let d = v.data()?;
@@ -951,24 +986,84 @@ pub async fn term_open_ssh(
         }
         (params, s.forwards.clone())
     };
+    finish_ssh_open(&st, generation, params, forwards, cols, rows, channel, prompts, touch).await
+}
+
+/// Open an unsaved destination without reading saved session credentials.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // each is a separate value from the web view
+pub async fn term_open_ssh_quick(
+    app: tauri::AppHandle,
+    st: State<'_, AppState>,
+    host: String,
+    user: String,
+    port: u16,
+    cols: u16,
+    rows: u16,
+    channel: Channel<TermOut>,
+    password: Option<String>,
+    prompts: Channel<serde_json::Value>,
+) -> Res<u32> {
+    let generation = st.open_generation()?;
+    if port == 0 {
+        return Err(CoreError::invalid("Choose a port from 1 to 65535."));
+    }
+    let session = Session { host: validate_host(&host)?, user: validate_user(&user)?, port, ..Session::default() };
+    let prompter = kbd_prompter(app.clone(), generation, prompts.clone());
+    let touch = touch_notice(app, generation, prompts.clone());
+    let params = {
+        let v = st.vault();
+        connect_params(v.data()?, &session, password.filter(|p| !p.is_empty()), None, &prompter, &touch)
+    };
+    finish_ssh_open(&st, generation, params, Vec::new(), cols, rows, channel, prompts, touch).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finish_ssh_open(
+    st: &AppState,
+    generation: u64,
+    params: ConnectParams,
+    forwards: Vec<siakap_core::model::Forward>,
+    cols: u16,
+    rows: u16,
+    channel: Channel<TermOut>,
+    prompts: Channel<serde_json::Value>,
+    _touch: ssh::TouchNotice,
+) -> Res<u32> {
+    st.ensure_generation(generation)?;
     // Debug builds only: tests can't touch a real security key.
     #[cfg(debug_assertions)]
     if let Some(ms) = std::env::var("SIAKAP_TEST_TOUCH_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
-        touch(Some(format!("{}@{}", params.user, params.host)));
+        _touch(Some(format!("{}@{}", params.user, params.host)));
         tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-        touch(None);
+        _touch(None);
     }
     let conn = match SshConnection::connect(params).await {
         Ok(c) => c,
         Err(e) => {
             if let CoreError::HostKeyUnknown { host, port, public_key, .. } = &e {
-                st.set_pending_host_key(host, *port, public_key.clone());
+                st.set_pending_host_key(generation, host, *port, public_key.clone())?;
             }
             return Err(e);
         }
     };
+    if let Err(e) = st.ensure_generation(generation) {
+        conn.disconnect().await;
+        return Err(e);
+    }
     let log = LogSlot::default();
-    let shell = conn.open_shell(cols, rows, sink_for(channel, log.clone())).await?;
+    let shell = match conn.open_shell(cols, rows, sink_for(channel, log.clone())).await {
+        Ok(shell) => shell,
+        Err(e) => {
+            conn.disconnect().await;
+            return Err(e);
+        }
+    };
+    if let Err(e) = st.ensure_generation(generation) {
+        shell.close();
+        conn.disconnect().await;
+        return Err(e);
+    }
     let fw = if forwards.iter().any(|f| f.enabled) {
         let (fw, status) = siakap_core::forward::start(&conn, &forwards).await;
         let _ = prompts.send(serde_json::json!({ "forwards": status }));
@@ -976,10 +1071,13 @@ pub async fn term_open_ssh(
     } else {
         None
     };
-    Ok(st.add_term(
+    register_open(
+        st,
+        generation,
         Term::Ssh { shell, conn, sftp: tokio::sync::Mutex::new(None), forwards: std::sync::Mutex::new(fw) },
         log,
-    ))
+    )
+    .await
 }
 
 fn connect_params(
@@ -1010,12 +1108,15 @@ fn connect_params(
 /// "Touch your security key": `{touch: "user@host"}` while a FIDO key waits,
 /// `{touch: null}` when it's done; also a system notification when Siakap is
 /// in the background (if those are on).
-fn touch_notice(app: tauri::AppHandle, ch: Channel<serde_json::Value>) -> ssh::TouchNotice {
+fn touch_notice(app: tauri::AppHandle, generation: u64, ch: Channel<serde_json::Value>) -> ssh::TouchNotice {
     Arc::new(move |server: Option<String>| {
         use tauri::Manager;
+        let st = app.state::<AppState>();
+        if st.ensure_generation(generation).is_err() {
+            return;
+        }
         let _ = ch.send(serde_json::json!({ "touch": server }));
         if let Some(server) = server {
-            let st = app.state::<AppState>();
             if let Some((true, true)) = notice_settings(&st) {
                 system_notify(&app, "Touch your security key", &format!("Siakap is signing in to {server}."));
             }
@@ -1026,23 +1127,23 @@ fn touch_notice(app: tauri::AppHandle, ch: Channel<serde_json::Value>) -> ssh::T
 /// Ask the user the server's keyboard-interactive questions through the web
 /// view: `{id, name, instructions, prompts:[{prompt, echo}]}`; the answer comes
 /// back with `ssh_prompt_answer`. Unanswered questions give up after 5 minutes.
-fn kbd_prompter(app: tauri::AppHandle, ch: Channel<serde_json::Value>) -> ssh::Prompter {
+fn kbd_prompter(app: tauri::AppHandle, generation: u64, ch: Channel<serde_json::Value>) -> ssh::Prompter {
     use tauri::Manager;
     Arc::new(move |req: ssh::KbdRequest| {
         let ch = ch.clone();
         let app = app.clone();
         Box::pin(async move {
             let st = app.state::<AppState>();
-            let id = st.next_kbd_id();
             let (tx, rx) = tokio::sync::oneshot::channel();
-            st.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
+            let id = st.register_kbd_waiter(generation, tx).ok()?;
             let msg = serde_json::json!({ "id": id, "server": req.server, "name": req.name, "instructions": req.instructions, "prompts": req.prompts });
             let answer = if ch.send(msg).is_ok() {
                 tokio::time::timeout(std::time::Duration::from_secs(300), rx).await.ok().and_then(Result::ok).flatten()
             } else {
                 None
             };
-            st.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            st.remove_kbd_waiter(id);
+            st.ensure_generation(generation).ok()?;
             answer
         })
     })
@@ -1051,12 +1152,9 @@ fn kbd_prompter(app: tauri::AppHandle, ch: Channel<serde_json::Value>) -> ssh::P
 /// The user's answers to keyboard-interactive questions (null = cancelled).
 #[tauri::command]
 pub fn ssh_prompt_answer(st: State<'_, AppState>, id: u32, answers: Option<Vec<String>>) -> Res<()> {
-    let tx = st.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-    if let Some(tx) = tx {
-        let answers =
-            answers.map(|v| v.into_iter().take(16).map(|a| Zeroizing::new(a.chars().take(4096).collect())).collect());
-        let _ = tx.send(answers);
-    }
+    let answers =
+        answers.map(|v| v.into_iter().take(16).map(|a| Zeroizing::new(a.chars().take(4096).collect())).collect());
+    st.answer_kbd_waiter(id, answers);
     Ok(())
 }
 
@@ -1080,21 +1178,37 @@ pub fn term_resize(st: State<'_, AppState>, id: u32, cols: u16, rows: u16) -> Re
     }
 }
 
+// Registration and vault locking share the vault mutex. Rejected opens are
+// explicitly closed outside that mutex, including SSH forwarding resources.
+async fn register_open(st: &AppState, generation: u64, term: Term, log: LogSlot) -> Res<u32> {
+    match st.add_term(generation, term, log) {
+        Ok(id) => Ok(id),
+        Err(term) => {
+            close_terminal(&term).await;
+            Err(CoreError::locked())
+        }
+    }
+}
+
+async fn close_terminal(term: &Term) {
+    match term {
+        Term::Local(p) => p.close(),
+        Term::Serial(p) => p.close(),
+        Term::Ssh { shell, conn, sftp, forwards } => {
+            shell.close();
+            drop(forwards.lock().unwrap_or_else(|e| e.into_inner()).take());
+            if let Some(s) = sftp.lock().await.take() {
+                s.close().await;
+            }
+            conn.disconnect().await;
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn term_close(st: State<'_, AppState>, id: u32) -> Res<()> {
     if let Some(t) = st.remove_term(id) {
-        match &*t {
-            Term::Local(p) => p.close(),
-            Term::Serial(p) => p.close(),
-            Term::Ssh { shell, conn, sftp, forwards } => {
-                shell.close();
-                drop(forwards.lock().unwrap_or_else(|e| e.into_inner()).take());
-                if let Some(s) = sftp.lock().await.take() {
-                    s.close().await;
-                }
-                conn.disconnect().await;
-            }
-        }
+        close_terminal(&t).await;
     }
     Ok(())
 }
@@ -1119,7 +1233,7 @@ pub async fn serial_ports_list(st: State<'_, AppState>) -> Res<SerialPortsView> 
 
 #[tauri::command]
 pub async fn term_open_serial(st: State<'_, AppState>, config: SerialConfig, channel: Channel<TermOut>) -> Res<u32> {
-    st.ensure_unlocked()?;
+    let generation = st.open_generation()?;
     {
         let v = st.vault();
         let s = &v.data()?.settings;
@@ -1130,7 +1244,7 @@ pub async fn term_open_serial(st: State<'_, AppState>, config: SerialConfig, cha
     let t = tauri::async_runtime::spawn_blocking(move || SerialTerm::open(&config, sink))
         .await
         .map_err(|e| CoreError::Io { message: e.to_string() })??;
-    Ok(st.add_term(Term::Serial(t), log))
+    register_open(&st, generation, Term::Serial(t), log).await
 }
 
 #[tauri::command]
@@ -1148,16 +1262,21 @@ pub async fn term_serial_break(st: State<'_, AppState>, id: u32) -> Res<()> {
 // ---------------------------------------------------------------- sftp
 
 async fn sftp_for(st: &AppState, id: u32) -> Res<Arc<Sftp>> {
-    st.ensure_unlocked()?;
+    let generation = st.open_generation()?;
     let t = st.term(id)?;
     let Term::Ssh { conn, sftp, .. } = &*t else {
         return Err(CoreError::invalid("SFTP needs an SSH tab."));
     };
     let mut g = sftp.lock().await;
+    st.ensure_generation(generation)?;
     if let Some(s) = g.as_ref() {
         return Ok(s.clone());
     }
     let s = Arc::new(Sftp::new(conn.open_sftp().await?));
+    if let Err(e) = st.ensure_generation(generation) {
+        s.close().await;
+        return Err(e);
+    }
     *g = Some(s.clone());
     Ok(s)
 }
@@ -1239,12 +1358,6 @@ fn tree_progress_cb(ch: Channel<Progress>) -> impl Fn(sftp::TreeProgress) {
     }
 }
 
-fn register_transfer(st: &AppState, transfer_id: u32) -> Arc<AtomicBool> {
-    let flag = Arc::new(AtomicBool::new(false));
-    st.transfers.lock().unwrap_or_else(|e| e.into_inner()).insert(transfer_id, flag.clone());
-    flag
-}
-
 fn finish_transfer(st: &AppState, transfer_id: u32) {
     st.transfers.lock().unwrap_or_else(|e| e.into_inner()).remove(&transfer_id);
 }
@@ -1258,9 +1371,10 @@ pub async fn sftp_download(
     local: String,
     progress: Channel<Progress>,
 ) -> Res<u64> {
+    let generation = st.open_generation()?;
     let local = granted_path(&st, &local)?;
     let s = sftp_for(&st, id).await?;
-    let flag = register_transfer(&st, transfer_id);
+    let flag = st.register_transfer(generation, transfer_id)?;
     let r = s.download(&remote, &local, flag, progress_cb(progress)).await;
     finish_transfer(&st, transfer_id);
     r
@@ -1276,9 +1390,10 @@ pub async fn sftp_upload(
     overwrite: bool,
     progress: Channel<Progress>,
 ) -> Res<UploadDone> {
+    let generation = st.open_generation()?;
     let local = granted_path(&st, &local)?;
     let s = sftp_for(&st, id).await?;
-    let flag = register_transfer(&st, transfer_id);
+    let flag = st.register_transfer(generation, transfer_id)?;
     // A folder (picked, or dropped onto the panel) goes up with everything in it.
     let is_dir = tokio::fs::symlink_metadata(&local).await.map(|m| m.is_dir()).unwrap_or(false);
     let r = if is_dir {
@@ -1298,7 +1413,7 @@ pub async fn sftp_upload(
     // Nothing was sent: the UI asks "replace / merge?" and retries with the
     // same path the user picked, so that one choice stays valid.
     if matches!(r, Err(CoreError::RemoteExists { .. })) {
-        st.grant([local]);
+        st.grant_for_generation(generation, [local])?;
     }
     r
 }
@@ -1320,9 +1435,10 @@ pub async fn sftp_download_tree(
     local_dir: String,
     progress: Channel<Progress>,
 ) -> Res<sftp::TreeSummary> {
+    let generation = st.open_generation()?;
     let local = granted_path(&st, &local_dir)?;
     let s = sftp_for(&st, id).await?;
-    let flag = register_transfer(&st, transfer_id);
+    let flag = st.register_transfer(generation, transfer_id)?;
     let r = s.download_tree(&remote, &local, flag, tree_progress_cb(progress)).await;
     finish_transfer(&st, transfer_id);
     r
@@ -1337,8 +1453,9 @@ pub async fn sftp_remove_tree(
     path: String,
     progress: Channel<Progress>,
 ) -> Res<u64> {
+    let generation = st.open_generation()?;
     let s = sftp_for(&st, id).await?;
-    let flag = register_transfer(&st, transfer_id);
+    let flag = st.register_transfer(generation, transfer_id)?;
     let r = s
         .remove_tree(&path, flag, |done, total| {
             if done == total || done % 50 == 0 {
@@ -1661,7 +1778,7 @@ pub fn open_release_page(st: State<'_, AppState>, url: String) -> Res<()> {
 /// Facts about this installation for "Report a problem": versions, counts and
 /// settings. No passwords, keys, terminal contents or session details.
 #[tauri::command]
-pub async fn diag_info(app: tauri::AppHandle, st: State<'_, AppState>) -> Res<serde_json::Value> {
+pub async fn diag_info(_app: tauri::AppHandle, st: State<'_, AppState>) -> Res<serde_json::Value> {
     st.ensure_unlocked()?;
     let os = tauri::async_runtime::spawn_blocking(|| {
         #[cfg(windows)]
@@ -1680,8 +1797,6 @@ pub async fn diag_info(app: tauri::AppHandle, st: State<'_, AppState>) -> Res<se
     })
     .await
     .unwrap_or_default();
-    let data_dir =
-        tauri::Manager::path(&app).app_data_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
     let (vault, settings) = {
         let v = st.vault();
         let d = v.data()?;
@@ -1695,7 +1810,23 @@ pub async fn diag_info(app: tauri::AppHandle, st: State<'_, AppState>) -> Res<se
             "savedPasswords": d.secrets.values().filter(|s| s.password.as_deref().is_some_and(|p| !p.is_empty())).count(),
             "passwordless": d.passwordless,
         });
-        (counts, serde_json::to_value(&d.settings).unwrap_or_default())
+        // Allowlist scalar operational settings; never export arbitrary strings,
+        // paths, custom theme names or connection identifiers.
+        let s = &d.settings;
+        (
+            counts,
+            serde_json::json!({
+                "fontSize": s.font_size,
+                "scrollback": s.scrollback,
+                "autoLockMinutes": s.auto_lock_minutes,
+                "lockDisconnects": s.lock_disconnects,
+                "confirmMultilinePaste": s.confirm_multiline_paste,
+                "uiScale": s.ui_scale,
+                "lineDelayMs": s.line_delay_ms,
+                "logAuto": s.log_auto,
+                "startupPanes": s.startup_panes,
+            }),
+        )
     };
     let shells: Vec<String> = pty::known_shells().into_iter().map(|s| s.label).collect();
     Ok(serde_json::json!({
@@ -1704,7 +1835,7 @@ pub async fn diag_info(app: tauri::AppHandle, st: State<'_, AppState>) -> Res<se
         "platform": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         "webview": tauri::webview_version().unwrap_or_default(),
         "tauri": tauri::VERSION,
-        "dataDir": data_dir,
+        "dataDir": "(not collected)",
         "openTerminals": st.term_count(),
         "shells": shells,
         "usbipd": siakap_core::process::which("usbipd").is_some() || cfg!(windows) && std::path::Path::new("C:\\Program Files\\usbipd-win\\usbipd.exe").exists(),

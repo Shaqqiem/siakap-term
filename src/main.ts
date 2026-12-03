@@ -1,6 +1,10 @@
+import { decorativeMotionAllowed } from "./motion";
+import { sessionMatches } from "./sessionorg";
+import { parseQuickConnect, quickSession } from "./quickconnect";
 import "./styles.css";
 import { buildFishing } from "./fishing";
 import { isMac, isWindows, keyButtonVisible, keyState } from "./platform";
+import { openPalette, type PaletteAction } from "./palette";
 import { actionFor, setCustomKeys } from "./keys";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
@@ -22,7 +26,7 @@ import { SettingsPanel } from "./settings";
 import { SftpPanel } from "./sftp";
 import { Sidebar } from "./sidebar";
 import { TabManager, chooseShell, type Pane, type Slot, type Where } from "./tabs";
-import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpen, modal, showMenu, toast } from "./ui";
+import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpen, modal, promptDialog, showMenu, toast } from "./ui";
 import { icon } from "./icons";
 import { APP_VERSION, FIRST_SEEN, compareVersions, markSeen, pendingTour, readSeen, runTour, stepsSince, tourRunning, type TourStep } from "./tour";
 
@@ -78,6 +82,7 @@ async function syncMaxButton() {
   const max = await appWindow.isMaximized().catch(() => false);
   const b = $("win-max");
   b.title = max ? "Restore" : "Maximize";
+  b.setAttribute("aria-label", b.title);
   b.replaceChildren(icon(max ? "win-restore" : "win-max", 14));
   document.documentElement.classList.toggle("maximized", max);
 }
@@ -101,10 +106,11 @@ const sidebar = new Sidebar(tabs, runner);
 let currentPanel: PanelName = "sessions";
 let collapsed = false;
 const screensaver = new Screensaver();
+tabs.broadcastAvailable = () => !runner.busy && !screensaver.running && !isModalOpen() && $("lock").classList.contains("hidden") && !$("app").classList.contains("hidden") && document.visibilityState === "visible";
 const sftp = new SftpPanel(tabs, () => !collapsed && currentPanel === "sftp" && !$("app").classList.contains("hidden"));
 const settingsPanel = new SettingsPanel((s) => applySettings(s), (kind) => void startTour(kind, kind === "whatsNew" ? previousMinor() : undefined));
 settingsPanel.onPasswordModeChanged = () => void refreshVaultStatus().catch(() => {});
-settingsPanel.onPreviewScreensaver = () => screensaver.start();
+settingsPanel.onPreviewScreensaver = () => { tabs.disarmBroadcast(); screensaver.start(); };
 settingsPanel.onPlayFishing = () => openFishing();
 settingsPanel.macroCounts = () => ({ total: sidebar.macros.length, asking: sidebar.macros.filter((m) => m.editBeforeRun).length });
 settingsPanel.onMacroReview = async (review) => {
@@ -256,7 +262,7 @@ document.addEventListener(
   "pointerdown",
   (e) => {
     const root = document.documentElement;
-    if (root.dataset.ui !== "material" || root.dataset.anim === "off") return;
+    if (root.dataset.ui !== "material" || !decorativeMotionAllowed()) return;
     const b = (e.target as HTMLElement).closest?.("button");
     if (!b || (b as HTMLButtonElement).disabled) return;
     const r = b.getBoundingClientRect();
@@ -272,12 +278,19 @@ document.addEventListener(
   true,
 );
 
+function syncRailSelection() {
+  const page = tabs.activePage;
+  document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach(b => {
+    const selected = page ? b.dataset.panel === page.id : b.dataset.panel === currentPanel && !collapsed;
+    b.classList.toggle("active", selected);
+    b.setAttribute("aria-pressed", String(selected));
+  });
+}
+
 // A full-page tab (Settings) hides the side panel while it's in front.
 tabs.onPageChange = (p) => {
   $("app").classList.toggle("page-full", !!p);
-  document.querySelectorAll<HTMLElement>(".rail button[data-panel]").forEach((b) =>
-    b.classList.toggle("active", p ? b.dataset.panel === p.id : b.dataset.panel === currentPanel && !collapsed),
-  );
+  syncRailSelection();
 };
 
 /** Settings opens as its own tab. */
@@ -791,12 +804,14 @@ let passwordless = false;
 let rememberAvailable = false;
 
 function showLock(mode: "create" | "unlock" | "open", hint = "") {
+  tabs.setVaultLocked(true);
   screensaver.stop();
   runner.stop("the vault was locked");
   // Wipe what the UI holds from the vault: lists, open dialogs, menus, messages.
   if (tabs.settings?.lockDisconnects) void tabs.closeAll();
   sidebar.clear();
   sftp.clear();
+  settingsPanel.cancelPending();
   settingsPanel.el.replaceChildren();
   const settingsTab = tabs.pages.find((p) => p.id === "settings");
   if (settingsTab) tabs.closePage(settingsTab);
@@ -856,6 +871,7 @@ async function refreshVaultStatus() {
 }
 
 async function onUnlocked() {
+  tabs.setVaultLocked(false);
   $("lock").classList.add("hidden");
   $("app").classList.remove("hidden");
   try {
@@ -930,7 +946,7 @@ function showPanel(name: PanelName) {
   for (const n of ["sessions", "macros", "sftp"] as PanelName[]) {
     $(`panel-${n}`).classList.toggle("hidden", n !== name);
   }
-  document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach((b) => b.classList.toggle("active", b.dataset.panel === name));
+  syncRailSelection();
   if (name === "sftp") sftp.shown();
   if (name === "sessions") sidebar.renderSessions();
   if (name === "macros") sidebar.renderMacros();
@@ -939,8 +955,7 @@ function showPanel(name: PanelName) {
 function setCollapsed(c: boolean) {
   collapsed = c;
   $("app").classList.toggle("panel-collapsed", c);
-  if (c) document.querySelectorAll(".rail button[data-panel]").forEach((b) => b.classList.remove("active"));
-  else document.querySelector(`.rail button[data-panel="${currentPanel}"]`)?.classList.add("active");
+  syncRailSelection();
 }
 
 document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach((b) =>
@@ -1137,7 +1152,7 @@ tabs.slotContent = (slot: Slot) => {
   const drawSessions = () => {
     const q = search.value.toLowerCase();
     const hits = sidebar.sessions
-      .filter((s) => !q || [s.name, s.host, s.folder].some((x) => x.toLowerCase().includes(q)))
+      .filter((s) => sessionMatches(s, q))
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 40);
     list.replaceChildren(
@@ -1237,16 +1252,92 @@ async function layout(kind: "h" | "v" | "grid") {
   tabs.layout(kind);
 }
 
+async function quickConnect() {
+  const value = await promptDialog("Quick SSH connect", "SSH destination (user@host:port)", {
+    hint: "Port 22 is the default. Use brackets for IPv6. This does not save a session; trusted host keys are saved as usual.",
+    okLabel: "Connect without saving",
+    validate: (v) => parseQuickConnect(v) ? null : "Enter a valid user@host or user@host:port.",
+  });
+  if (value === null || !$('lock').classList.contains('hidden')) return;
+  const target = parseQuickConnect(value);
+  if (target) { leavePage(); await tabs.openSsh(quickSession(target)); }
+}
+
+async function saveWorkspace() {
+  const root = tabs.snapshotWorkspace();
+  if (!root) return toast("Open a terminal tab first.", "info");
+  const name = await promptDialog("Save workspace", "Workspace name", { okLabel: "Save", hint: "Only the layout and saved session references are stored." });
+  if (name === null || !$('lock').classList.contains('hidden')) return;
+  try { await api.workspaceSave(name, root); toast("Workspace saved.", "ok"); }
+  catch (e) { toast(messageOf(e), "error"); }
+}
+
+async function manageWorkspaces() {
+  try {
+    const items = await api.workspacesList();
+    if (!$('lock').classList.contains('hidden')) return;
+    const choice = await modal<{ id: string; remove: boolean } | null>("Workspaces", close => ({
+      body: h("div", {}, h("p", {}, "Restore layouts disconnected. Connect each pane when ready."),
+        ...items.map(w => h("div", { class: "workspace-row" }, h("span", {}, w.name),
+          h("button", { onclick: () => close({ id: w.id, remove: false }) }, "Restore"),
+          h("button", { onclick: () => close({ id: w.id, remove: true }) }, "Delete"))),
+        items.length ? null : h("p", {}, "No saved workspaces yet.")),
+      actions: [h("button", { onclick: () => close(null) }, "Close")],
+    }), { dismissValue: null });
+    if (!choice || !$('lock').classList.contains('hidden')) return;
+    const item = items.find(w => w.id === choice.id);
+    if (!item) return;
+    if (choice.remove) {
+      if (await confirmDialog("Delete workspace?", "Saved sessions will not be deleted.", "Delete") && $('lock').classList.contains('hidden')) await api.workspaceDelete(item.id);
+    } else { leavePage(); tabs.restoreWorkspace(item.name, item.root, sidebar.sessions); }
+  } catch (e) { toast(messageOf(e), "error"); }
+}
+
+// The palette uses existing terminal actions and the ephemeral SSH command.
+function commandPalette() {
+  if (isModalOpen() || !$('lock').classList.contains('hidden')) return;
+  const actions: PaletteAction[] = [
+    { label: tabs.broadcastActive ? "Disarm broadcast input" : "Broadcast input", run: () => tabs.configureBroadcast() },
+    { label: "Save workspace", run: () => saveWorkspace() },
+    { label: "Workspaces", run: () => manageWorkspaces() },
+    { label: "New terminal", run: () => newLocal() },
+    { label: "Quick SSH connect", run: () => quickConnect() },
+    { label: "Serial console", run: () => sidebar.quickSerial() },
+    { label: "Sessions", run: () => showPanel("sessions") },
+    { label: "Macros", run: () => showPanel("macros") },
+    { label: "SFTP", run: () => showPanel("sftp") },
+    { label: "Settings", run: () => openSettings() },
+    { label: "Split side by side", run: () => layout("h") },
+    { label: "Split top and bottom", run: () => layout("v") },
+    { label: "Split into four panes", run: () => layout("grid") },
+    { label: "Next tab", run: () => tabs.cycle(1) },
+    { label: "Previous tab", run: () => tabs.cycle(-1) },
+    { label: "Lock the vault", run: () => lockNow("Locked.") },
+  ];
+  if (tabs.focusedPane) {
+    actions.push({ label: "Next pane", run: () => { leavePage(); tabs.cyclePane(1); } }, { label: "Previous pane", run: () => { leavePage(); tabs.cyclePane(-1); } });
+    actions.push({ label: "Find in terminal", run: () => { leavePage(); tabs.openFind(); } });
+    for (const pane of tabs.allPanes().filter((p) => p.tab === tabs.active && !p.disposed)) {
+      actions.push({ label: `Focus pane: ${pane.title}`, detail: `Pane ${pane.uid}`, run: () => { leavePage(); tabs.focus(pane); pane.term.focus(); } });
+    }
+  }
+  for (const session of sidebar.sessions) actions.push({ label: session.name, detail: `Connect · ${session.kind} ${session.environment ?? ""} ${(session.tags ?? []).join(" ")}`, run: () => sidebar.connectSession(session) });
+  void openPalette(actions).catch((e) => toast(messageOf(e), "error"));
+}
+$("btn-palette").addEventListener("click", commandPalette);
+
 // ------------------------------------------------------------------ shortcuts & activity
 
 window.addEventListener("keydown", (e) => {
   if (isModalOpen() || !$("lock").classList.contains("hidden")) return;
   const act = actionFor(e, "app");
-  if (act === "newTab") (e.preventDefault(), void newLocal());
+  if (act === "palette") (e.preventDefault(), commandPalette());
+  else if (act === "newTab") (e.preventDefault(), void newLocal());
   else if (act === "splitH") (e.preventDefault(), void layout("h"));
   else if (act === "splitV") (e.preventDefault(), void layout("v"));
   else if (act === "grid") (e.preventDefault(), void layout("grid"));
   else if (act === "closePane") (e.preventDefault(), tabs.focusedPane && void tabs.closePane(tabs.focusedPane));
+  else if (act === "nextPane" || act === "prevPane") (e.preventDefault(), tabs.cyclePane(act === "prevPane" ? -1 : 1));
   else if (act === "nextTab" || act === "prevTab") (e.preventDefault(), tabs.cycle(act === "prevTab" ? -1 : 1));
   else if (e.key === "Escape" && runner.busy) runner.stop("stopped with Esc");
 });
@@ -1315,8 +1406,11 @@ tabs.onConnected = async (pane) => {
     script = sidebar.macros.find((x) => x.id === ses.postConnectMacro)?.script ?? ""; // older sessions
   }
   if (!script.trim() && !dir) return;
-  const ok = await tabs.waitForPrompt(pane, tabs.settings.startupTimeoutMs || 10000);
-  if (pane.disposed || pane.status !== "connected") return;
+  const valid = tabs.captureConnection(pane);
+  if (!valid) return;
+  const ok = await tabs.waitForPrompt(pane, tabs.settings.startupTimeoutMs || 10000, valid);
+  // Recheck even after a successful prompt: the vault or connection may have changed.
+  if (!valid() || !tabs.settings.startupMacrosEnabled) return;
   if (!ok) return toast(`Startup commands for "${ses.name}" were skipped: no ready prompt was detected.`, "error");
   try {
     if (dir) script = `${cdCommand(pane, dir)}\n${script}`;
@@ -1374,7 +1468,11 @@ void listen("vault-locked", () => showLock(lockMode(), passwordless ? "" : "Lock
 
 preloadLook();
 void showSplash();
-screensaver.canStart = () => $("lock").classList.contains("hidden") && !isModalOpen() && !tourRunning() && document.visibilityState === "visible";
+screensaver.canStart = () => {
+  const ok = $("lock").classList.contains("hidden") && !isModalOpen() && !tourRunning() && document.visibilityState === "visible";
+  if (ok) tabs.disarmBroadcast();
+  return ok;
+};
 
 (async () => {
   try {

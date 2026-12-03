@@ -3,6 +3,7 @@
 // rename / delete), duplicate, search across all folders (optionally inside
 // commands), saved-order or name sorting, single/double click to run, and
 // backups in the Siakap format.
+import { keyboardMenu, rememberFocus, rowActivation } from "./panelkeys";
 import { bulkDelete, exportBackup, inFolder } from "./bulk";
 import { api, messageOf, type ImportReport, type Macro } from "./api";
 import { icon } from "./icons";
@@ -34,6 +35,8 @@ export class MacroPanel {
 
   constructor(private sb: Sidebar, private runner: MacroRunner) {}
 
+  clear() { this.query = ""; }
+
   private get settings() {
     return this.sb.tabs.settings;
   }
@@ -63,37 +66,29 @@ export class MacroPanel {
 
   render() {
     const panel = $("panel-macros");
-    const q = this.query.trim().toLowerCase();
+    const restore = rememberFocus(panel);
     const inCommands = this.settings?.searchInCommands ?? true;
-    const search = h("input", { type: "search", placeholder: "Search all macro folders", value: this.query, spellcheck: "false" });
-    search.addEventListener("input", () => {
-      this.query = search.value;
-      this.render();
-      const s = panel.querySelector("input[type=search]") as HTMLInputElement;
-      s.focus();
-      s.setSelectionRange(s.value.length, s.value.length);
-    });
-
+    const search = h("input", { type: "search", placeholder: "Search all macro folders", "aria-label": "Search macros", "data-focus-key": "search", value: this.query, spellcheck: "false" });
     const body = h("div", { class: "macro-list" });
-    if (q) {
-      const hits = this.sorted(this.sb.macros).filter((m) => [m.name, m.folder, inCommands ? m.script : ""].some((x) => x.toLowerCase().includes(q)));
-      for (const m of hits) body.append(this.row(m, true));
-      if (!hits.length) body.append(h("p", { class: "muted small" }, "No macros match your search."));
-    } else {
-      this.tree(body);
-      // Dropping on empty space moves a macro out of its folder.
-      this.bindDrop(body, "");
-      if (!this.sb.macros.length && !this.sb.macroFolders.length)
-        body.append(
-          h(
-            "div",
-            { class: "empty-hint" },
-            h("p", {}, "No macros yet."),
-            h("p", { class: "muted small" }, "A macro types a list of commands into a terminal for you. Click + Macro to make one, or import a backup from Siakap."),
-          ),
-        );
-    }
-
+    const status = h("p", { class: "muted small", role: "status" });
+    const drawResults = () => {
+      const q = this.query.trim().toLowerCase();
+      body.replaceChildren();
+      if (q) {
+        const hits = this.sorted(this.sb.macros).filter((m) => [m.name, m.folder, inCommands ? m.script : ""].some((x) => x.toLowerCase().includes(q)));
+        status.textContent = `${hits.length} of ${this.sb.macros.length} macros`;
+        for (const m of hits) body.append(this.row(m, true));
+        if (!hits.length) body.append(h("p", { class: "muted small" }, "No macros match your search. Try a different name or clear search."));
+      } else {
+        status.textContent = `${this.sb.macros.length} macros`;
+        this.tree(body);
+        this.bindDrop(body, "");
+        if (!this.sb.macros.length && !this.sb.macroFolders.length)
+          body.append(h("div", { class: "empty-hint" }, h("p", {}, "No macros yet."),
+            h("p", { class: "muted small" }, "A macro types a list of commands into a terminal for you. Click + Macro to make one, or import a backup from Siakap.")));
+      }
+    };
+    search.addEventListener("input", () => { this.query = search.value; drawResults(); });
     const exportMenu = (e: Event) =>
       showMenu(e as MouseEvent, [
         { label: "Export macros", action: () => this.exportBackup("macros") },
@@ -110,9 +105,10 @@ export class MacroPanel {
         h("button", { class: "tool", title: "Import sessions and macros (Siakap backup)", onclick: () => this.importBackup() }, icon("import", 15)),
         h("button", { class: "tool", title: "Export", onclick: exportMenu }, icon("export", 15)),
       ),
-      search,
-      body,
+      search, status, body,
     );
+    drawResults();
+    restore();
   }
 
   private tree(into: HTMLElement) {
@@ -153,14 +149,14 @@ export class MacroPanel {
         const head = h(
           "div",
           { class: "row folder-row", title: c.path },
-          h("span", { class: "chev" }, icon(isClosed ? "chevron-right" : "chevron-down", 14)),
+          h("button", { class: "chev folder-toggle", "aria-label": `${isClosed ? "Expand" : "Collapse"} ${c.name}`, "aria-expanded": String(!isClosed), "data-focus-key": `folder:${c.path}` }, icon(isClosed ? "chevron-right" : "chevron-down", 14)),
           h("span", { class: "ico dir" }, icon("folder", 15)),
           h("span", { class: "name" }, c.name),
           h(
             "span",
             { class: "row-actions" },
-            h("button", { class: "icon", title: "Add macro here", onclick: (e: Event) => (e.stopPropagation(), this.edit(null, c.path)) }, icon("plus", 14)),
-            h("button", { class: "icon", title: "Folder actions", onclick: (e: Event) => showMenu(e as MouseEvent, entries) }, icon("more", 14)),
+            h("button", { class: "icon", title: `Add macro in ${c.name}`, "data-focus-key": `folder-add:${c.path}`, onclick: (e: Event) => (e.stopPropagation(), this.edit(null, c.path)) }, icon("plus", 14)),
+            h("button", { class: "icon", title: `Actions for ${c.name}`, "data-focus-key": `folder-actions:${c.path}`, onclick: (e: Event) => showMenu(e as MouseEvent, entries) }, icon("more", 14)),
           ),
         );
         head.addEventListener("click", () => {
@@ -209,6 +205,7 @@ export class MacroPanel {
       { label: "Run macro", action: run },
       { label: "Edit", action: () => this.edit(m) },
       { label: "Duplicate macro", action: () => this.duplicate(m) },
+      { label: "Move to folder...", action: () => this.chooseFolder(m) },
       ...(m.folder ? [{ label: "Move outside folders", action: () => this.move(m.id, "") }] : []),
       { label: "Delete", danger: true, action: () => this.remove(m) },
     ];
@@ -218,8 +215,16 @@ export class MacroPanel {
       {
         class: "row item macro-row",
         tabindex: 0,
+        role: "group",
+        "aria-label": `${m.name}. Enter to run${m.warning ? ", review warning" : ""}.`,
+        "data-focus-key": `macro:${m.id}`,
         title: `${activation === "single" ? "Click" : "Double-click"} to run in the selected terminal. Drag onto a folder to move it.`,
-        onkeydown: (e: Event) => (e as KeyboardEvent).key === "Enter" && run(),
+        onkeydown: (event: Event) => {
+          const e = event as KeyboardEvent;
+          if (e.target !== e.currentTarget) return;
+          if (keyboardMenu(e)) showMenu(e, entries);
+          else if (rowActivation(e.key, true, e.repeat)) { e.preventDefault(); e.stopPropagation(); run(); }
+        },
       },
       h("span", { class: "ico" }, icon("macros", 15)),
       h(
@@ -234,8 +239,8 @@ export class MacroPanel {
       h(
         "span",
         { class: "row-actions" },
-        h("button", { class: "icon", title: `Run ${m.name}`, onclick: (e: Event) => (e.stopPropagation(), run()) }, icon("play", 14)),
-        h("button", { class: "icon", title: `Actions for ${m.name}`, onclick: (e: Event) => showMenu(e as MouseEvent, entries) }, icon("more", 14)),
+        h("button", { class: "icon", title: `Run ${m.name}`, "data-focus-key": `run:${m.id}`, onclick: (e: Event) => (e.stopPropagation(), run()) }, icon("play", 14)),
+        h("button", { class: "icon", title: `Actions for ${m.name}`, "data-focus-key": `macro-actions:${m.id}`, onclick: (e: Event) => showMenu(e as MouseEvent, entries) }, icon("more", 14)),
       ),
     );
     row.addEventListener(activation === "single" ? "click" : "dblclick", (e) => {
@@ -245,6 +250,15 @@ export class MacroPanel {
     row.addEventListener("contextmenu", (e) => showMenu(e, entries));
     enableDrag(row, { label: m.name, accept: (t) => t !== m.folder, onDrop: (t) => void this.move(m.id, t) });
     return row;
+  }
+
+  private async chooseFolder(m: Macro) {
+    const folder = select([["", "Top level"], ...this.allFolders().map((f): [string, string] => [f, f])], m.folder);
+    const choice = await modal<string | null>(`Move ${m.name}`, (close) => ({
+      body: field("Destination folder", folder), focus: folder,
+      actions: [h("button", { onclick: () => close(null) }, "Cancel"), h("button", { class: "primary", onclick: () => close(folder.value) }, "Move")],
+    }), { dismissValue: null });
+    if (choice !== null) await this.move(m.id, choice);
   }
 
   private async duplicate(m: Macro) {

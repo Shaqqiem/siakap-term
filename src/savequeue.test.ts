@@ -1,0 +1,17 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SaveQueue } from "./savequeue.ts";
+test("writes run in order and failures do not block later writes", async () => {
+  const q = new SaveQueue();
+  const order: number[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const a = q.run(async () => { order.push(1); await gate; order.push(2); throw new Error("failed"); });
+  const b = q.run(async () => { order.push(3); return 42; });
+  await Promise.resolve();
+  assert.deepEqual(order, [1]);
+  release();
+  await assert.rejects(a);
+  assert.equal(await b, 42);
+  assert.deepEqual(order, [1, 2, 3]);
+});

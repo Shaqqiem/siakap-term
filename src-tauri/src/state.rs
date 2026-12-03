@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,7 @@ pub type LogSlot = Arc<Mutex<Option<SessionLog>>>;
 
 pub struct AppState {
     vault: Mutex<Vault>,
+    vault_generation: AtomicU64,
     terms: Mutex<HashMap<u32, Arc<Term>>>,
     /// Session-log slot per terminal (filled while logging).
     logs: Mutex<HashMap<u32, LogSlot>>,
@@ -55,7 +56,7 @@ pub struct AppState {
     /// Watches for security keys being plugged in, removed or moved to WSL.
     pub key_watch: Mutex<siakap_core::keywatch::Watcher>,
     /// Keyboard-interactive questions waiting for the user's answers.
-    pub kbd_waiters: Mutex<HashMap<u32, KbdReply>>,
+    kbd_waiters: Mutex<HashMap<u32, KbdReply>>,
     next_kbd: AtomicU32,
 }
 
@@ -63,6 +64,7 @@ impl AppState {
     pub fn new(vault_path: PathBuf) -> Self {
         Self {
             vault: Mutex::new(Vault::new(vault_path)),
+            vault_generation: AtomicU64::new(0),
             terms: Mutex::new(HashMap::new()),
             logs: Mutex::new(HashMap::new()),
             update: Mutex::new((None, None)),
@@ -95,7 +97,17 @@ impl AppState {
         }
     }
 
+    /// OS drag-and-drop and debug grants must also belong to an unlocked lifetime.
     pub fn grant(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        if let Ok(generation) = self.open_generation() {
+            let _ = self.grant_for_generation(generation, paths);
+        }
+    }
+
+    /// A native dialog may finish after a lock/reunlock. Never revive its grants.
+    pub fn grant_for_generation(&self, generation: u64, paths: impl IntoIterator<Item = PathBuf>) -> Result<()> {
+        let v = self.vault();
+        self.check_generation(&v, generation)?;
         let mut g = self.grants.lock().unwrap_or_else(|e| e.into_inner());
         for p in paths {
             if g.len() >= 1024 {
@@ -103,10 +115,13 @@ impl AppState {
             }
             g.insert(p);
         }
+        Ok(())
     }
 
     /// Consume the grant for `path`. Errors if the user never picked it.
     pub fn take_grant(&self, path: &std::path::Path) -> Result<()> {
+        let v = self.vault();
+        v.data()?;
         if self.grants.lock().unwrap_or_else(|e| e.into_inner()).remove(path) {
             Ok(())
         } else {
@@ -114,12 +129,15 @@ impl AppState {
         }
     }
 
-    pub fn set_pending_host_key(&self, host: &str, port: u16, public_key: String) {
+    pub fn set_pending_host_key(&self, generation: u64, host: &str, port: u16, public_key: String) -> Result<()> {
+        let v = self.vault();
+        self.check_generation(&v, generation)?;
         let mut m = self.pending_host_keys.lock().unwrap_or_else(|e| e.into_inner());
         if m.len() >= 64 {
             m.clear();
         }
         m.insert((host.to_ascii_lowercase(), port), public_key);
+        Ok(())
     }
 
     pub fn take_pending_host_key(&self, host: &str, port: u16) -> Option<String> {
@@ -167,20 +185,83 @@ impl AppState {
     }
 
     pub fn lock_vault(&self) {
-        self.vault().lock();
+        let mut v = self.vault();
+        v.lock();
+        self.vault_generation.fetch_add(1, Ordering::Relaxed);
         self.grants.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pending_host_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        // Dropping the senders wakes any outstanding keyboard-interactive waits.
+        self.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    pub fn add_term(&self, t: Term, log: LogSlot) -> u32 {
+    /// Capture the unlocked lifetime under the same mutex used by locking.
+    pub fn open_generation(&self) -> Result<u64> {
+        let v = self.vault();
+        let generation = self.vault_generation.load(Ordering::Relaxed);
+        self.check_generation(&v, generation)?;
+        Ok(generation)
+    }
+
+    pub fn ensure_generation(&self, generation: u64) -> Result<()> {
+        self.check_generation(&self.vault(), generation)
+    }
+
+    fn check_generation(&self, v: &Vault, generation: u64) -> Result<()> {
+        if !v.is_unlocked() || self.vault_generation.load(Ordering::Relaxed) != generation {
+            return Err(CoreError::locked());
+        }
+        Ok(())
+    }
+
+    pub fn add_term(&self, generation: u64, t: Term, log: LogSlot) -> std::result::Result<u32, Term> {
+        let v = self.vault();
+        if self.check_generation(&v, generation).is_err() {
+            return Err(t);
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         self.terms.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Arc::new(t));
         self.logs.lock().unwrap_or_else(|e| e.into_inner()).insert(id, log);
-        id
+        Ok(id)
     }
 
-    pub fn next_kbd_id(&self) -> u32 {
-        self.next_kbd.fetch_add(1, Ordering::Relaxed)
+    /// Register under the vault mutex so locking cannot miss a late waiter.
+    pub fn register_kbd_waiter(&self, generation: u64, tx: KbdReply) -> Result<u32> {
+        let v = self.vault();
+        self.check_generation(&v, generation)?;
+        let id = self.next_kbd.fetch_add(1, Ordering::Relaxed);
+        self.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
+        Ok(id)
+    }
+
+    pub fn remove_kbd_waiter(&self, id: u32) {
+        self.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    }
+
+    pub fn answer_kbd_waiter(&self, id: u32, answers: Option<Vec<zeroize::Zeroizing<String>>>) {
+        let v = self.vault();
+        if !v.is_unlocked() {
+            return;
+        }
+        if let Some(tx) = self.kbd_waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
+            let _ = tx.send(answers);
+        }
+    }
+
+    /// Only register work from the same unlocked lifetime; don't overwrite a live cancellation flag.
+    pub fn register_transfer(&self, generation: u64, id: u32) -> Result<Arc<AtomicBool>> {
+        let v = self.vault();
+        self.check_generation(&v, generation)?;
+        let mut transfers = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
+        match transfers.entry(id) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let flag = Arc::new(AtomicBool::new(false));
+                entry.insert(flag.clone());
+                Ok(flag)
+            }
+            std::collections::hash_map::Entry::Occupied(_) => {
+                Err(CoreError::invalid("A transfer with this ID is already running."))
+            }
+        }
     }
 
     pub fn term_count(&self) -> usize {
@@ -237,6 +318,8 @@ mod tests {
     fn grants_are_single_use_and_cleared_on_lock() {
         let (_d, st) = state();
         let p = PathBuf::from("/tmp/picked.json");
+        assert!(st.take_grant(&p).is_err(), "locked");
+        st.vault().create("test password").unwrap();
         assert!(st.take_grant(&p).is_err(), "never picked");
         st.grant([p.clone()]);
         assert!(st.take_grant(&p).is_ok());
@@ -250,9 +333,76 @@ mod tests {
     fn only_presented_host_keys_can_be_trusted() {
         let (_d, st) = state();
         assert!(st.take_pending_host_key("Example.com", 22).is_none());
-        st.set_pending_host_key("Example.com", 22, "ssh-ed25519 AAAA".into());
+        st.vault().create("test password").unwrap();
+        let generation = st.open_generation().unwrap();
+        st.set_pending_host_key(generation, "Example.com", 22, "ssh-ed25519 AAAA".into()).unwrap();
         assert_eq!(st.take_pending_host_key("example.com", 22).as_deref(), Some("ssh-ed25519 AAAA"));
         assert!(st.take_pending_host_key("example.com", 22).is_none(), "one use");
+    }
+
+    #[test]
+    fn old_generation_cannot_publish_host_key_after_reunlock() {
+        let (_d, st) = state();
+        st.vault().create("test password").unwrap();
+        let old = st.open_generation().unwrap();
+        st.lock_vault();
+        assert!(st.open_generation().is_err());
+        st.vault().unlock("test password").unwrap();
+        let current = st.open_generation().unwrap();
+        assert_ne!(old, current);
+        assert!(st.set_pending_host_key(old, "example.com", 22, "old".into()).is_err());
+        assert!(st.take_pending_host_key("example.com", 22).is_none());
+        st.set_pending_host_key(current, "example.com", 22, "new".into()).unwrap();
+        assert_eq!(st.take_pending_host_key("example.com", 22).as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn stale_dialog_grants_are_rejected_after_reunlock() {
+        let (_d, st) = state();
+        let p = PathBuf::from("/tmp/picked.json");
+        st.grant([p.clone()]);
+        st.vault().create("test password").unwrap();
+        assert!(st.take_grant(&p).is_err(), "drop while locked");
+        let old = st.open_generation().unwrap();
+        st.lock_vault();
+        st.vault().unlock("test password").unwrap();
+        assert!(st.grant_for_generation(old, [p.clone()]).is_err());
+        assert!(st.take_grant(&p).is_err());
+        st.grant_for_generation(st.open_generation().unwrap(), [p.clone()]).unwrap();
+        assert!(st.take_grant(&p).is_ok());
+    }
+
+    #[test]
+    fn lock_closes_keyboard_interactive_waiters() {
+        let (_d, st) = state();
+        st.vault().create("test password").unwrap();
+        let old = st.open_generation().unwrap();
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let id = st.register_kbd_waiter(old, tx).unwrap();
+        st.lock_vault();
+        assert!(matches!(rx.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed)));
+        st.vault().unlock("test password").unwrap();
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        assert!(st.register_kbd_waiter(old, tx).is_err());
+        st.answer_kbd_waiter(id, None); // obsolete answer has no receiver
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let id = st.register_kbd_waiter(st.open_generation().unwrap(), tx).unwrap();
+        st.answer_kbd_waiter(id, None);
+        assert!(matches!(rx.try_recv(), Ok(None)));
+    }
+
+    #[test]
+    fn obsolete_or_duplicate_transfer_registration_is_rejected() {
+        let (_d, st) = state();
+        st.vault().create("test password").unwrap();
+        let old = st.open_generation().unwrap();
+        let flag = st.register_transfer(old, 10).unwrap();
+        assert!(st.register_transfer(old, 10).is_err());
+        assert!(Arc::ptr_eq(st.transfers.lock().unwrap().get(&10).unwrap(), &flag));
+        st.lock_vault();
+        st.vault().unlock("test password").unwrap();
+        assert!(st.register_transfer(old, 11).is_err());
+        assert!(st.register_transfer(st.open_generation().unwrap(), 11).is_ok());
     }
 
     #[test]

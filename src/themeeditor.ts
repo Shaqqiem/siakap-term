@@ -2,7 +2,7 @@
 // tabs, side panel, terminal and a dialog). Nothing changes in the real app
 // until Save; Save as... keeps the colours as a new theme you can reuse.
 import type { Settings, TerminalTheme } from "./api";
-import { accentOf, appColours, skinVars, uiOverrides } from "./skin";
+import { accentOf, chromeColours, skinVars } from "./skin";
 import { ANSI_NAMES, DEFAULT_PALETTE, hex6, isHex, withTheme, type UiKey } from "./themes";
 import { h, modal, promptDialog } from "./ui";
 
@@ -153,10 +153,7 @@ export function openThemeEditor(o: EditorOptions): Promise<EditorResult> {
         const pal = d.palette;
         const s = withTheme(o.settings, themeOf(d, "preview"));
         win.style.cssText = "";
-        const own = uiOverrides(s);
-        const vars = o.settings.appSkin !== false ? appColours(s) : Object.keys(own).length ? own : null;
-        if (vars) for (const [k, v] of Object.entries(vars)) win.style.setProperty(k, v);
-        else win.style.setProperty("--accent", accentOf(s));
+        for (const [k, v] of Object.entries(chromeColours(s))) win.style.setProperty(k, v);
         win.style.setProperty("--tp-bg", d.background);
         win.style.setProperty("--tp-fg", d.foreground);
         win.style.setProperty("--tp-cursor", d.cursor);
@@ -240,7 +237,7 @@ export function openThemeEditor(o: EditorOptions): Promise<EditorResult> {
         colour("accent", "App accent"),
         h("label", { class: "check small te-auto" }, autoAccent, " Pick the accent automatically"),
         h("div", { class: "te-head" }, "App colours"),
-        h("p", { class: "muted small te-note" }, "Auto colours are worked out from the terminal colours. Change one to set it yourself; Auto puts it back."),
+        h("p", { class: "muted small te-note" }, "Auto colours follow the terminal theme. Change one to set it yourself; Auto puts it back. App colours may be adjusted on screen for readability; saved colours and terminal colours stay as chosen."),
         ...UI_FIELDS.map(([key, label]) => {
           const el = colour(`ui:${key}`, label);
           const auto = h("button", { type: "button", class: "te-autobtn", title: "Work this colour out automatically again" }, "Auto");

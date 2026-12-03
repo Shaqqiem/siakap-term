@@ -33,35 +33,39 @@ export function appStarted() {
   return started;
 }
 
-function describe(v: unknown): string {
-  if (v instanceof Error) return `${v.name}: ${v.message}${v.stack ? `\n${v.stack.split("\n").slice(1, 6).join("\n")}` : ""}`;
-  if (typeof v === "string") return v;
-  try {
-    return JSON.stringify(v);
-  } catch {
-    return String(v);
-  }
+let installed = false;
+
+/** "TypeError" for an error, never its message (which may contain private text). */
+function kindOf(v: unknown): string {
+  const n = v instanceof Error ? v.name : "";
+  return /^[A-Za-z]{1,40}$/.test(n) ? n : "error";
 }
 
-let installed = false;
-/** Catch uncaught errors and console errors/warnings. `onCrash` is told about uncaught ones. */
+/** "main-abc123.js:12": where in Siakap's own code. */
+export function placeOf(file: string | undefined, line: number | undefined): string {
+  const name = (file ?? "").split(/[\\/]/).pop() ?? "";
+  return /^[A-Za-z0-9_.-]{1,64}\.(js|ts)$/.test(name) && line ? ` (${name}:${line})` : "";
+}
+
+/** Record the kind of error and where it happened, never its text: that may contain secrets. */
 export function installDiag(onCrash?: (msg: string) => void) {
   if (installed) return;
   installed = true;
   window.addEventListener("error", (e) => {
-    const msg = `Uncaught ${describe(e.error ?? e.message)}${e.filename ? ` (${e.filename.split("/").pop()}:${e.lineno})` : ""}`;
+    const msg = `Uncaught ${kindOf(e.error)}${placeOf(e.filename, e.lineno)}`;
     record("error", msg);
     onCrash?.(msg);
   });
   window.addEventListener("unhandledrejection", (e) => {
-    const msg = `Unhandled promise rejection: ${describe(e.reason)}`;
+    const msg = `Unhandled promise rejection (${kindOf(e.reason)})`;
     record("error", msg);
     onCrash?.(msg);
   });
   for (const level of ["error", "warn"] as const) {
     const orig = console[level].bind(console);
     console[level] = (...args: unknown[]) => {
-      record(level, `console.${level}: ${args.map(describe).join(" ")}`);
+      record(level, `console.${level}`);
+      // The developer console stays on this PC: keep the full detail there.
       orig(...args);
     };
   }

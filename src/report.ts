@@ -13,10 +13,8 @@ export async function openReport(prefill = "") {
     info = d;
     for (const s of sessions) words.push(s.host, s.user);
     for (const k of hosts) words.push(k.host);
-    const set = d.settings as { defaultUser?: string } | undefined;
-    if (set?.defaultUser) words.push(set.defaultUser);
-  } catch (e) {
-    info = { note: `Some details couldn't be read: ${messageOf(e)}` };
+  } catch {
+    info = { note: "Some details could not be read." };
   }
   const extra = {
     window: `${window.innerWidth}×${window.innerHeight} at ${devicePixelRatio}x`,
@@ -65,11 +63,11 @@ export async function openReport(prefill = "") {
         body: h(
           "div",
           { class: "report" },
-          h("p", { class: "muted small" }, "Siakap writes a report you can save or copy and send yourself. Nothing is sent by the app. Read it below before you share it."),
+          h("p", { class: "muted small" }, "Siakap writes a report you can save or copy and send yourself. Nothing is sent by the app. Read it below before you share it. Do not include passwords, keys or private command output in your description."),
           field("What happened?", what),
           h("label", { class: "check" }, hide, " Hide server names, user names and IP addresses"),
           h("details", {}, h("summary", { class: "small" }, "Preview the report"), preview),
-          h("p", { class: "muted small" }, "Included: versions, Windows version, counts of sessions and macros, settings, and the app's recent errors since it started. Not included: terminal output, what you typed, passwords, keys, or your sessions' and macros' details."),
+          h("p", { class: "muted small" }, "Included: versions, Windows version, counts of sessions and macros, selected operational settings, and the app's recent error categories since it started. Not included: terminal output, what you typed, passwords, keys, or your sessions' and macros' details."),
         ),
         actions: [h("button", { type: "button", onclick: () => close() }, "Close"), copy, save],
         focus: what,
