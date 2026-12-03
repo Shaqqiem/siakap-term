@@ -100,7 +100,8 @@ export class Sidebar {
       const root = buildTree(list, (s) => s.folder, q || this.favoritesOnly ? [] : this.folders);
       const tree = h("div", { class: "session-tree session-root", "data-drop": "" });
       this.drawFolder(tree, root, !!q || this.favoritesOnly);
-      status.textContent = `${list.length} of ${this.sessions.length} sessions`;
+      // The count only means something while a filter is on.
+      status.textContent = q || this.favoritesOnly ? `${list.length} of ${this.sessions.length} sessions` : "";
       fill(results, tree,
         !list.length && (q || this.favoritesOnly) ? h("p", { class: "muted small" }, "No matching sessions. Clear search or turn off Favorites only.") : null,
         !list.length && !q && !this.favoritesOnly && !this.folders.length
@@ -112,11 +113,13 @@ export class Sidebar {
       this.sessionQuery = search.value;
       drawResults();
     });
-    const favorites = h("button", { "data-focus-key": "favorites", "aria-pressed": String(this.favoritesOnly), onclick: () => {
+    const favorites = h("button", { class: "tool fav-toggle", "data-focus-key": "favorites", title: "Favorites only", "aria-label": "Favorites only", "aria-pressed": String(this.favoritesOnly), onclick: () => {
       this.favoritesOnly = !this.favoritesOnly;
       favorites.setAttribute("aria-pressed", String(this.favoritesOnly));
       drawResults();
-    } }, "Favorites only");
+    } });
+    // Inline outline star (filled when on, via CSS); the icon packs don't need a drawing for it.
+    favorites.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9z"/></svg>';
     fill(
       panel,
       h("header", { class: "panel-head" }, h("h3", {}, "Sessions")),
@@ -138,7 +141,7 @@ export class Sidebar {
             ]),
         }, icon("more", 15)),
       ),
-      search, favorites, status, results,
+      h("div", { class: "search-row" }, search, favorites), status, results,
     );
     drawResults();
     restore();
