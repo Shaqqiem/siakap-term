@@ -308,6 +308,7 @@ async fn data_safety(sftp: &Sftp, home: &str) {
     sftp.remove(&rdir, true).await.unwrap();
 }
 
+#[allow(clippy::result_large_err)]
 async fn sftp_set_mode(
     sftp: &Sftp,
     path: &str,

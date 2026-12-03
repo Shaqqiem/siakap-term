@@ -81,7 +81,7 @@ pub fn decode(b: &[u8]) -> String {
             && b.iter().skip(1).step_by(2).filter(|x| **x == 0).count() * 2 >= b.len() / 2);
     if looks_utf16 {
         let body = b.strip_prefix(&[0xFF, 0xFE]).unwrap_or(b);
-        let units: Vec<u16> = body.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = body.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(b).into_owned()

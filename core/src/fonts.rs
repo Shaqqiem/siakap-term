@@ -179,11 +179,11 @@ pub fn family_name(t: &[u8]) -> Option<String> {
         let Some(raw) = t.get(strings + o as usize..strings + o as usize + len as usize) else { continue };
         let (text, plat_rank) = match pid {
             3 if eid == 1 || eid == 0 || eid == 10 => {
-                let u: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                let u: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
                 (String::from_utf16_lossy(&u), if lang == 0x409 { 0 } else { 1 })
             }
             0 => {
-                let u: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                let u: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
                 (String::from_utf16_lossy(&u), 2)
             }
             1 if eid == 0 => (raw.iter().map(|&b| if b < 0x80 { b as char } else { '?' }).collect(), 3),
