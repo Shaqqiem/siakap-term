@@ -6,15 +6,7 @@ from this file.
 
 ## [0.12.1] - 2026-12-03
 
-### Changed
-- Panel and section headings use sentence case instead of spaced capitals.
-- Status lights are small solid lights without a glow; a running command blinks instead of pulsing.
-- The tour highlight is a plain outline that appears once instead of a pulsing glow.
-- The lock screen and start-up screen use the plain background.
-- Favorites only is now a star button beside the session search, and the match count appears only while
-  filtering.
-
-## [0.12.0] - 2026-12-03
+This release includes everything planned for 0.12.0, which was never published.
 
 ### New
 - **Broadcast input.** Choose at least two connected panes in one tab from Commands, arm them, then type
@@ -77,6 +69,14 @@ from this file.
 - Added accessible names to the main controls, status announcements, visible focus and initial High Contrast support.
 - Loading indicators stop animating when Windows requests reduced motion.
 - Frontend diagnostics record error categories rather than arbitrary error messages that may contain private data.
+
+### Changed
+- Panel and section headings use sentence case instead of spaced capitals.
+- Status lights are small solid lights without a glow; a running command blinks instead of pulsing.
+- The tour highlight is a plain outline that appears once instead of a pulsing glow.
+- The lock screen and start-up screen use the plain background.
+- Favorites only is now a star button beside the session search, and the match count appears only while
+  filtering.
 
 ## [0.11.6] - 2026-12-02
 
