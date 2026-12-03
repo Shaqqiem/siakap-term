@@ -430,6 +430,25 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.12.0",
+    title: "Commands",
+    text: "Click Commands (top right) to search everything: your saved sessions, splits, panes and settings. Type a few letters and press Enter. It also has Quick SSH connect (user@host, nothing saved) and Workspaces (save a split layout and bring it back).",
+    target: "#btn-palette",
+  },
+  {
+    since: "0.12.0",
+    title: "Favorites, tags and colours",
+    text: "Edit a session to star it, give it tags and an environment like Production, and a colour. Favorites only shows the starred ones, and search finds tags too.",
+    target: "#panel-sessions",
+    before: () => showPanel("sessions"),
+  },
+  {
+    since: "0.12.0",
+    title: "Broadcast input",
+    text: "Type one command into several panes at once: open Commands, choose Broadcast input and tick the panes. Only the yellow broadcast box sends to all of them; Esc stops it.",
+    target: "#btn-palette",
+  },
+  {
     since: "0.11.1",
     title: "Ctrl+C, Ctrl+V and macro warnings",
     text: "Ctrl+C copies when text is selected (otherwise it still stops the program) and Ctrl+V pastes. A macro can now carry your own warning, like \"This command is destructive\": edit the macro and fill in Warning before it runs.",

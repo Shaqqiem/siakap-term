@@ -33,6 +33,17 @@ It runs on Linux too (build it from source).
 
 - **Tabs and split panes.** Local shells (PowerShell 7, Windows PowerShell, cmd, and any WSL distro) and SSH
   sessions, in tabs that split side by side, top and bottom, or straight into a 2×2 grid. You can drag the dividers.
+- **Commands.** Click *Commands* (top right) to search saved sessions, splits, panes and settings, then press Enter.
+  It also holds *Quick SSH connect* (type `user@host` or `user@host:port`; nothing is saved, the host key is still
+  checked), *Workspaces* (save a split layout and bring it back later, disconnected until you connect each pane) and
+  next/previous pane. You can give it a shortcut in Settings → Keyboard shortcuts.
+- **Favorites, tags and colours.** Star a session, give it tags, an environment label such as Production and a colour.
+  *Favorites only* filters the list, and search finds tags and environments too.
+- **Broadcast input.** Send one command to several panes at once: *Commands → Broadcast input*, tick 2 to 4 panes, then
+  type in the yellow broadcast box. Only that box broadcasts; normal typing, pastes and macros never do. Esc stops it.
+- **Keyboard and screen readers.** Tabs, menus, Sessions, Macros and SFTP work fully from the keyboard, buttons are
+  labelled for screen readers, colours keep readable contrast in every theme, and animations stop when Windows asks
+  for reduced motion.
 - **Starts where you left off.** Pick what opens when the app starts: nothing, a shell such as your WSL distro, or a
   saved session, in one, two or four panes. You can also choose which shell new tabs use.
 - **Encrypted vault.** Sessions, folders, macros, known hosts, settings and saved passwords all live in one file,

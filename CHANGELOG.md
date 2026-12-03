@@ -4,7 +4,7 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-03
 
 ### New
 - **Broadcast input.** Choose at least two connected panes in one tab from Commands, arm them, then type
@@ -59,7 +59,8 @@ from this file.
 - Settings search finds customization blocks and matches words in any order.
 - Split panes have a stronger focus outline, and command palette results support Up from the search field.
 - Interface transitions and decorative rail animations stop when reduced motion is requested.
-- Crash reports now record only a timestamp and an internal panic notice, not panic text or source paths.
+- Crash reports now record only the time and where in Siakap's code it happened (for example `model.rs:723`), never
+  the crash message, which could contain a host name or other text you typed.
 - Problem reports include selected operational settings instead of full settings and omit the data folder path.
 - Dialogs now cancel their waiting actions when the vault locks, and keep keyboard focus inside the open dialog.
 - Settings saves are queued so an older response cannot replace a newer edit. Pending edits are cancelled on lock.

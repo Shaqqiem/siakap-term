@@ -133,6 +133,18 @@ it, whichever way you paste: right-click, the menu, `Ctrl+V` or `Ctrl+Shift+V`. 
 nothing presses Enter for you. Right-click pastes by default (it copies instead when text is selected); turn it off
 under Settings > Look if you'd rather get a menu.
 
+**Broadcast input.** Typing into several panes at once only happens through the separate broadcast box, after you tick
+each pane and arm it. It accepts one line of plain printable text (no paste, no drop, no control characters), checks
+every pane is still the same connection before each write, and switches off on Esc, a tab change, clicking a
+terminal, locking or a lost connection. Ordinary typing, pastes and macros are never broadcast. Nothing is saved.
+
+**Quick SSH connect.** Connecting to `user@host` from Commands uses the same host-key checks as a saved session and
+saves no session or password. Accepting a new host key still stores it in the vault, as usual.
+
+**Crash log.** If Siakap crashes, it records the time and the file and line in Siakap's own code where it happened.
+The crash message itself is never written, because it could contain a host name, path or other text. Only this log's
+last 20 lines can go into a problem report, and only lines in that exact format.
+
 **Macro input.** In the default safe mode, placeholder values must match `^[A-Za-z0-9 _./:@,+-]+$`. Unrestricted mode
 still rejects control characters, so a value can't add an Enter. The check runs in the Rust backend using the setting
 stored in the vault, so it can't be bypassed from the web view. A macro only types into the pane it started in, and
