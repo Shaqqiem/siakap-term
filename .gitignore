@@ -3,3 +3,6 @@ node_modules/
 dist/
 dist-installers/
 src-tauri/gen/
+
+# Local code graph (graphify)
+graphify-out/
