@@ -4,6 +4,24 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.12.2] - 2026-12-03
+
+### Changed
+- **Sessions list.** The environment shows as a small tag after the name (Production in red) and favourites have a
+  star icon, so the server address no longer gets pushed out. Session colours no longer shift the row sideways, and the
+  empty gap under the search box is gone.
+- **Session editor.** The basic form is back to type, address, user, password, name and folder. Favourite, tags,
+  environment and colour live in a new *Organise* section, and the colour is picked from swatches.
+- **Drop-downs** match the text fields in every style instead of showing a light system button.
+- **Command palette.** Plain rows with an icon each, the shortcut key on the right, and sections for commands, panels,
+  the current tab and saved sessions (favourites first). The row Enter will run is highlighted.
+- **SFTP.** With no connected SSH terminal in focus, the panel lists the connected servers to pick from, or offers to
+  open Sessions.
+- **Settings → Appearance** shows ten themes (yours and the one in use included) with *Show all themes* for the rest.
+
+### Fixed
+- Right-click menus opened with the mouse no longer show a keyboard focus ring on the first item.
+
 ## [0.12.1] - 2026-12-03
 
 This release includes everything planned for 0.12.0, which was never published.

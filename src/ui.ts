@@ -326,8 +326,15 @@ export function showMenu(ev: MouseEvent | KeyboardEvent, entries: MenuEntry[]) {
   menu.style.left = `${Math.max(8, x) / zoom}px`;
   menu.style.top = `${Math.max(8, y) / zoom}px`;
   openMenu = menu;
-  (menu.querySelector<HTMLElement>("button:not([disabled])") ?? menu).focus();
+  // Opened with the mouse: focus the menu itself so no item shows a keyboard ring;
+  // the arrow keys still reach the items. From the keyboard (Shift+F10, Menu key, Enter
+  // on a button), start on the first item.
+  const byMouse = ev instanceof MouseEvent && performance.now() - lastPointerDown < 1500;
+  ((byMouse ? null : menu.querySelector<HTMLElement>("button:not([disabled])")) ?? menu).focus();
 }
+let lastPointerDown = -Infinity;
+window.addEventListener("pointerdown", () => { lastPointerDown = performance.now(); }, true);
+window.addEventListener("keydown", () => { lastPointerDown = -Infinity; }, true);
 window.addEventListener("mousedown", (e) => {
   if (openMenu && !openMenu.contains(e.target as Node)) closeMenu();
 });

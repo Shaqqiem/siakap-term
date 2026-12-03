@@ -703,8 +703,25 @@ svg.icon > :is(.v-solid, .v-pixel, .v-dot, .v-tiles, .v-sketch, .v-neon, .v-iso,
 }
 
 .palette-body { display: grid; gap: 8px; }
-.palette-results { display: grid; gap: 4px; max-height: 45vh; overflow: auto; }
-.palette-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; min-height: 32px; }
+.palette-results { display: grid; gap: 2px; max-height: 50vh; overflow: auto; padding: 2px; }
+/* Plain rows, not boxed buttons: icon, label, detail, shortcut. */
+:root:root .palette-result {
+  display: grid; grid-template-columns: 18px auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 32px; padding: 4px 8px; text-align: left; font-weight: 400;
+  background: transparent; border: 0; box-shadow: none; color: var(--fg);
+}
+:root:root .palette-result:hover, :root:root .palette-result:focus { background: var(--hover); outline: none; }
+:root:root .palette-result:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.palette-body:has(input:focus) .palette-result.top { background: var(--hover); }
+.palette-result .pl-ico { display: inline-flex; color: var(--muted); }
+.palette-result .flip-x { transform: scaleX(-1); }
+.palette-result .pl-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-result .pl-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.palette-result kbd { grid-column: 4; justify-self: end; color: var(--muted); }
+.palette-group { padding: 8px 8px 2px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.palette-group:first-child { padding-top: 2px; }
+.palette-status:empty { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 #btn-palette { width: auto; padding-inline: 8px; font-size: 11px; }
 
 /* Operational tokens inherit the selected theme, not a second palette. */
@@ -713,7 +730,7 @@ svg.icon > :is(.v-solid, .v-pixel, .v-dot, .v-tiles, .v-sketch, .v-neon, .v-iso,
   outline: var(--op-focus-width) solid var(--fg);
   outline-offset: calc(-1 * var(--op-focus-width));
 }
-.palette-result { overflow-wrap: anywhere; gap: calc(3 * var(--op-space)); border-radius: var(--op-radius); }
+.palette-result { border-radius: var(--op-radius); }
 .palette-result > span, .palette-result > small { min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-anim] { --a-dur: 0s; --t-dur: 0s; }
@@ -726,11 +743,11 @@ svg.icon > :is(.v-solid, .v-pixel, .v-dot, .v-tiles, .v-sketch, .v-neon, .v-iso,
 }
 
 /* Session colors are supplementary; environment labels remain text. */
-.session-color-red { border-inline-start: 3px solid #e05252; }
-.session-color-amber { border-inline-start: 3px solid #d99b26; }
-.session-color-green { border-inline-start: 3px solid #399b65; }
-.session-color-blue { border-inline-start: 3px solid #4389dc; }
-.session-color-purple { border-inline-start: 3px solid #a777dc; }
+.session-color-red { box-shadow: inset 3px 0 0 #e05252; }
+.session-color-amber { box-shadow: inset 3px 0 0 #d99b26; }
+.session-color-green { box-shadow: inset 3px 0 0 #399b65; }
+.session-color-blue { box-shadow: inset 3px 0 0 #4389dc; }
+.session-color-purple { box-shadow: inset 3px 0 0 #a777dc; }
 
 .workspace-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
 .workspace-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -862,3 +879,13 @@ svg.icon > :is(.v-solid, .v-pixel, .v-dot, .v-tiles, .v-sketch, .v-neon, .v-iso,
   :root[data-ui] .row button.folder-toggle:focus-visible { outline-color: Highlight; }
   .file-row[aria-selected="true"] { border: 1px solid Highlight; }
 }
+
+/* Drop-downs: the same box as text fields in every style, with a drawn chevron
+   (the Linux web view otherwise paints a light native button). */
+:root:root select:not([multiple]) {
+  appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center; background-size: 12px;
+  padding-right: 28px;
+}
+@media (forced-colors: active) { :root:root select:not([multiple]) { appearance: auto; -webkit-appearance: auto; background-image: none; padding-right: 8px; } }

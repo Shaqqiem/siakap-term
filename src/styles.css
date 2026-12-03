@@ -111,7 +111,7 @@ kbd { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px;
 .panel-body > .tree { padding-left: 0; }
 .row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; min-width: 0; }
 .row:hover, .row:focus { background: var(--hover); outline: none; }
-.row .name { flex: 0 1 auto; min-width: min(5em, 60%); max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .name { flex: 0 1 auto; min-width: min(5em, 50%); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub { flex: 1 1 0; min-width: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .ico, .row .chev { width: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
 .row-actions { margin-left: auto; display: none; flex: none; }
@@ -245,6 +245,7 @@ small.flash, .hint.flash { color: var(--ok) !important; }
 .help-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 4px 0 8px; font-size: 12.5px; }
 .help-list dt code { font-family: var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
 .help-list dd { margin: 0; color: var(--muted); }
+.menu:focus { outline: none; }
 .menu { position: fixed; z-index: 300; min-width: 180px; padding: 4px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px #0009; display: grid; }
 .menu-item { text-align: left; background: transparent; border: 0; border-radius: 5px; padding: 6px 10px; }
 .menu-item:hover:not(:disabled), .menu-item:focus { background: var(--hover); outline: none; }
@@ -693,3 +694,31 @@ textarea.paste-edit { width: 100%; min-height: 90px; max-height: 50vh; resize: v
 .search-row > button.tool { height: auto; width: 34px; flex: none; }
 .fav-toggle[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
 .fav-toggle[aria-pressed="true"] svg path { fill: currentColor; }
+
+/* Session rows: favourite star and environment tag sit after the name. */
+.fav-mark { display: inline-flex; flex: none; color: var(--accent); }
+.fav-mark svg path { fill: currentColor; }
+.env-tag { flex: 0 1 auto; min-width: 2.5em; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; color: var(--muted); border: 1px solid var(--line); }
+.env-tag.prod { color: color-mix(in srgb, var(--err) 80%, var(--fg)); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+.filter-status { margin: 4px 0 0; }
+.filter-status:empty { display: none; }
+
+/* Session editor: colour swatches and the Organise section. */
+details.organise > summary .muted { font-weight: 400; }
+.swatches { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.swatch { position: relative; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; flex: none; border: 1px solid var(--line); }
+.swatch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.swatch:has(input:checked) { outline: 2px solid var(--fg); outline-offset: 2px; }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch-none { background: linear-gradient(135deg, transparent 45%, var(--muted) 45%, var(--muted) 55%, transparent 55%); }
+.swatch-red { background: #e05252; } .swatch-amber { background: #d99b26; } .swatch-green { background: #399b65; }
+.swatch-blue { background: #4389dc; } .swatch-purple { background: #a777dc; }
+
+/* SFTP with no connected pane in focus. */
+.sftp-empty { display: grid; gap: 8px; justify-items: start; }
+.sftp-empty p { margin: 0; }
+.sftp-pick { display: grid; gap: 2px; width: 100%; }
+:root:root .sftp-pick button.row { width: 100%; background: transparent; border: 0; box-shadow: none; text-align: left; font-weight: 400; color: var(--fg); }
+:root:root .sftp-pick button.row:hover, :root:root .sftp-pick button.row:focus-visible { background: var(--hover); }
+
+.theme-more { margin-top: 12px; }

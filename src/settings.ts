@@ -211,14 +211,6 @@ export class SettingsPanel {
     return h("div", { class: "set-subhead set-group", "data-search": title.toLowerCase() }, title);
   }
 
-  /** A list that folds away; open or closed stays as the user left it. */
-  private fold(id: string, title: string, open: boolean, ...content: HTMLElement[]) {
-    const d = h("details", { class: "set-fold", "data-fold": id }, h("summary", { "data-search": title.toLowerCase() }, title), ...content) as HTMLDetailsElement;
-    d.open = this.folds[id] ?? open;
-    d.addEventListener("toggle", () => (this.folds[id] = d.open));
-    return d;
-  }
-
   private textSetting<K extends keyof Settings>(key: K, label: string, desc: string, placeholder = "") {
     const input = h("input", { value: String(this.s[key] ?? ""), spellcheck: "false", placeholder }) as HTMLInputElement;
     input.addEventListener("change", () => this.set({ [key]: input.value.trim() } as Partial<Settings>));
@@ -382,10 +374,20 @@ export class SettingsPanel {
         h("span", { class: "sw-dots" }, ...[1, 2, 3, 4, 5, 6].map((i) => h("i", { style: `background:${pal[i]}` }))),
       );
     };
+    // Collapsed: the theme in use, your own themes, then built-ins up to ten cards.
+    const showAll = this.folds["themes-all"] ?? false;
+    const SHORT = 10;
+    const shown = showAll
+      ? all
+      : (() => {
+          const keep = new Set(all.filter((t) => t.name === s.themeName || isCustom(t)));
+          for (const t of all) if (keep.size < SHORT) keep.add(t);
+          return all.filter((t) => keep.has(t));
+        })();
     const gallery = h(
       "div",
       { class: "theme-gallery" },
-      ...all.map((t) => {
+      ...shown.map((t) => {
         const active = t.name === s.themeName;
         const card = h(
           "button",
@@ -437,7 +439,11 @@ export class SettingsPanel {
 
     return [
       this.row("Theme", `Click a theme to use it. Right-click a theme to export it${s.customThemes.length ? ", or rename or delete your own" : ""}.`, h("span", { class: "muted small" }, cur.name)),
-      this.fold("themes", `All themes (${all.length})`, true, h("div", { class: "set-block" }, gallery)),
+      h("div", { class: "set-block" }, gallery,
+        shown.length < all.length || showAll
+          ? h("button", { type: "button", class: "theme-more", "data-f": "themes-all", "aria-expanded": String(showAll), onclick: () => { this.folds["themes-all"] = !showAll; void this.render(true); } },
+              showAll ? "Show fewer themes" : `Show all ${all.length} themes`)
+          : null),
       preview,
       this.row(
         "Import or export",

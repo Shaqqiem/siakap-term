@@ -91,7 +91,7 @@ export class Sidebar {
     const restore = rememberFocus(panel);
     const search = h("input", { type: "search", placeholder: "Search sessions or tags", "aria-label": "Search sessions or tags", "data-focus-key": "search", value: this.sessionQuery, spellcheck: "false" });
     const results = h("div", { class: "panel-results" });
-    const status = h("p", { class: "muted small", role: "status" });
+    const status = h("p", { class: "muted small filter-status", role: "status" });
     const drawResults = () => {
       const q = this.sessionQuery.toLowerCase().trim();
       const list = this.sessions
@@ -119,7 +119,7 @@ export class Sidebar {
       drawResults();
     } });
     // Inline outline star (filled when on, via CSS); the icon packs don't need a drawing for it.
-    favorites.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9z"/></svg>';
+    favorites.innerHTML = starSvg(15);
     fill(
       panel,
       h("header", { class: "panel-head" }, h("h3", {}, "Sessions")),
@@ -241,7 +241,9 @@ export class Sidebar {
         },
       },
       h("span", { class: "ico" }, icon(s.kind === "ssh" ? "remote" : s.kind === "serial" ? "serial" : "terminal", 15)),
-      h("span", { class: "name" }, `${s.favorite ? "★ " : ""}${s.name}${s.environment ? ` [${s.environment}]` : ""}`),
+      h("span", { class: "name" }, s.name),
+      s.favorite ? starMark() : null,
+      s.environment ? h("span", { class: `env-tag${/^prod/i.test(s.environment.trim()) ? " prod" : ""}` }, s.environment.trim()) : null,
       h("span", { class: "sub" }, s.kind === "ssh" ? `${s.user}@${s.host}` : s.kind === "serial" ? `${s.serial.port} ${s.serial.baud}` : ""),
       h(
         "span",
@@ -391,8 +393,14 @@ export class Sidebar {
     const favorite = h("input", { type: "checkbox", "data-f": "favorite", checked: !!s.favorite });
     const tags = h("input", { "data-f": "tags", value: (s.tags ?? []).join(", "), placeholder: "Comma-separated tags" });
     const environment = h("input", { "data-f": "environment", value: s.environment ?? "", maxlength: 32, placeholder: "Production, Lab, or custom" });
-    const color = select([["", "None"], ["red", "Red"], ["amber", "Amber"], ["green", "Green"], ["blue", "Blue"], ["purple", "Purple"]], s.color ?? "");
-    color.dataset.f = "color";
+    // Colour: a row of swatches (radio buttons, so the arrow keys move between them).
+    const colorName = `sess-color-${Math.random().toString(36).slice(2)}`;
+    const color = h("div", { class: "swatches", role: "radiogroup", "aria-label": "Session colour", "data-f": "color" },
+      ...([["", "None"], ["red", "Red"], ["amber", "Amber"], ["green", "Green"], ["blue", "Blue"], ["purple", "Purple"]] as const).map(([v, label]) =>
+        h("label", { class: `swatch ${v ? `swatch-${v}` : "swatch-none"}`, title: label },
+          h("input", { type: "radio", name: colorName, value: v, "aria-label": label, checked: (s.color ?? "") === v }))),
+    );
+    const colorValue = () => color.querySelector<HTMLInputElement>("input:checked")?.value ?? "";
     const folder = h("input", { "data-f": "folder", value: s.folder, list: "dl-folders", spellcheck: "false", placeholder: "Optional, e.g. Production/Web" });
     const dl = h("datalist", { id: "dl-folders" }, ...this.folders.map((f) => h("option", { value: f })));
     const type = select(
@@ -483,6 +491,19 @@ export class Sidebar {
     );
     const localFields = h("div", {}, field("Program", shell, "For example PowerShell, Command Prompt or a WSL distro."));
     const serialFields = h("div", {});
+    // Favourite, tags, environment and colour only sort the list: kept out of the way.
+    const organise = h(
+      "details",
+      { class: "advanced organise" },
+      h("summary", {}, "Organise", h("span", { class: "muted" }, " · favourite, tags, environment, colour")),
+      h("div", { class: "grid2" },
+        field("Environment", environment, "Shown as a tag; Production is marked in red."),
+        h("div", { class: "field" }, h("span", {}, "Colour"), color),
+        h("label", { class: "field span2" }, h("span", {}, "Tags"), tags, h("small", { class: "muted" }, "Separate with commas. Search finds sessions by tag.")),
+        h("label", { class: "check span2" }, favorite, " Favourite (Favorites only shows these)"),
+      ),
+    );
+    if (s.favorite || s.tags?.length || s.environment || s.color) organise.open = true;
     const advanced = h(
       "details",
       { class: "advanced" },
@@ -535,7 +556,7 @@ export class Sidebar {
             favorite: favorite.checked,
             tags: tags.value.split(",").map((t) => t.trim()).filter(Boolean),
             environment: environment.value,
-            color: color.value,
+            color: colorValue(),
             kind: k,
             host: host.value,
             port: Number(port.value) || 22,
@@ -574,10 +595,7 @@ export class Sidebar {
             serialFields,
             h("div", { class: "grid2" }, field("Name", name), field("Folder", folder)),
             dl,
-            h("label", { class: "check" }, favorite, " Favorite session"),
-            field("Tags", tags),
-            field("Environment", environment),
-            field("Session color", color),
+            organise,
             advanced,
             err,
             h("button", { type: "submit", class: "hidden" }),
@@ -600,4 +618,15 @@ export class Sidebar {
   renderMacros() {
     this.macroPanel.render();
   }
+}
+
+const STAR_PATH = "m12 3.5 2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9z";
+function starSvg(size: number): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`;
+}
+/** The small filled star after a favourite session's name. */
+function starMark(): HTMLElement {
+  const el = h("span", { class: "fav-mark", "aria-hidden": "true" });
+  el.innerHTML = starSvg(11);
+  return el;
 }

@@ -54,6 +54,7 @@ export class SftpPanel {
     tabs.onPaneConnected((p) => {
       if (p === this.pane && this.isVisible()) void this.refresh();
       else if (p === this.pane) this.render();
+      else if (this.termId === null && this.isVisible()) this.render(); // the empty state lists connected servers
     });
     tabs.onPaneClosed((p) => {
       this.cwd.delete(p.uid);
@@ -61,7 +62,7 @@ export class SftpPanel {
         this.clearListing();
         if (p.disposed) this.pane = null;
         this.render();
-      }
+      } else if (this.termId === null && this.isVisible()) this.render();
     });
     void getCurrentWebview().onDragDropEvent((ev) => {
       if (ev.payload.type !== "drop" || !this.isVisible()) return;
@@ -154,13 +155,33 @@ export class SftpPanel {
     }
   }
 
+  /** No connected SSH pane in focus: say why, and offer the ones that are connected. */
+  private emptyState(): HTMLElement {
+    if (this.pane && !this.pane.disposed && this.pane.status === "connecting") {
+      return h("div", { class: "sftp-empty" }, h("p", { class: "muted", role: "status" }, `Waiting for ${this.pane.title} to connect.`));
+    }
+    const connected = this.tabs.allPanes().filter((p) => !p.disposed && p.kind === "ssh" && p.status === "connected");
+    if (!connected.length) {
+      return h("div", { class: "sftp-empty" },
+        h("p", { class: "muted", role: "status" }, "Connect to an SSH server to browse its files here. SFTP uses that terminal's connection, so there is nothing extra to sign in to."),
+        h("button", { onclick: () => document.querySelector<HTMLButtonElement>('.rail button[data-panel="sessions"]')?.click() }, "Open Sessions"),
+      );
+    }
+    return h("div", { class: "sftp-empty" },
+      h("p", { class: "muted", role: "status" }, "Choose a connected server to browse its files."),
+      h("div", { class: "sftp-pick" }, ...connected.map((p) =>
+        h("button", { class: "row", title: `Show ${p.title} and browse its files`, onclick: () => { this.tabs.focus(p); p.term.focus(); } },
+          h("span", { class: "ico" }, icon("remote", 15)), h("span", { class: "name" }, p.title)))),
+    );
+  }
+
   render() {
     const panel = $("panel-sftp");
     if (this.tabs.isVaultLocked) return;
     const restore = rememberFocus(panel, "path");
     const head = h("header", { class: "panel-head" }, h("h3", {}, "SFTP"));
     if (this.termId === null || !this.pane) {
-      fill(panel, head, h("p", { class: "muted", role: "status" }, "Focus a connected SSH pane to browse its files. SFTP reuses that pane's SSH connection."), this.transfers);
+      fill(panel, head, this.emptyState(), this.transfers);
       return;
     }
     const cwd = this.cwd.get(this.pane.uid) ?? "";

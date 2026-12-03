@@ -37,8 +37,9 @@ It runs on Linux too (build it from source).
   It also holds *Quick SSH connect* (type `user@host` or `user@host:port`; nothing is saved, the host key is still
   checked), *Workspaces* (save a split layout and bring it back later, disconnected until you connect each pane) and
   next/previous pane. You can give it a shortcut in Settings → Keyboard shortcuts.
-- **Favorites, tags and colours.** Star a session, give it tags, an environment label such as Production and a colour.
-  *Favorites only* filters the list, and search finds tags and environments too.
+- **Favorites, tags and colours.** In the session editor's *Organise* section, star a session, give it tags, an
+  environment such as Production (shown as a tag, Production in red) and a colour. The star beside search shows only
+  favourites, and search finds tags and environments too.
 - **Broadcast input.** Send one command to several panes at once: *Commands → Broadcast input*, tick 2 to 4 panes, then
   type in the yellow broadcast box. Only that box broadcasts; normal typing, pastes and macros never do. Esc stops it.
 - **Keyboard and screen readers.** Tabs, menus, Sessions, Macros and SFTP work fully from the keyboard, buttons are

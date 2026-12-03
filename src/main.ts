@@ -438,7 +438,7 @@ const ALL_STEPS: TourStep[] = [
   {
     since: "0.12.0",
     title: "Favorites, tags and colours",
-    text: "Edit a session to star it, give it tags and an environment like Production, and a colour. Favorites only shows the starred ones, and search finds tags too.",
+    text: "Edit a session and open Organise to star it, give it tags, an environment like Production (shown as a red tag) and a colour. The star button beside search shows only favourites, and search finds tags too.",
     target: "#panel-sessions",
     before: () => showPanel("sessions"),
   },
@@ -1315,32 +1315,43 @@ async function manageWorkspaces() {
 // The palette uses existing terminal actions and the ephemeral SSH command.
 function commandPalette() {
   if (isModalOpen() || !$('lock').classList.contains('hidden')) return;
+  const C = "Commands";
   const actions: PaletteAction[] = [
-    { label: tabs.broadcastActive ? "Disarm broadcast input" : "Broadcast input", run: () => tabs.configureBroadcast() },
-    { label: "Save workspace", run: () => saveWorkspace() },
-    { label: "Workspaces", run: () => manageWorkspaces() },
-    { label: "New terminal", run: () => newLocal() },
-    { label: "Quick SSH connect", run: () => quickConnect() },
-    { label: "Serial console", run: () => sidebar.quickSerial() },
-    { label: "Sessions", run: () => showPanel("sessions") },
-    { label: "Macros", run: () => showPanel("macros") },
-    { label: "SFTP", run: () => showPanel("sftp") },
-    { label: "Settings", run: () => openSettings() },
-    { label: "Split side by side", run: () => layout("h") },
-    { label: "Split top and bottom", run: () => layout("v") },
-    { label: "Split into four panes", run: () => layout("grid") },
-    { label: "Next tab", run: () => tabs.cycle(1) },
-    { label: "Previous tab", run: () => tabs.cycle(-1) },
-    { label: "Lock the vault", run: () => lockNow("Locked.") },
+    { group: C, icon: "terminal", keys: "newTab", label: "New terminal", run: () => newLocal() },
+    { group: C, icon: "remote", label: "Quick SSH connect", run: () => quickConnect() },
+    { group: C, icon: "serial", label: "Serial console", run: () => sidebar.quickSerial() },
+    { group: C, icon: "split-h", keys: "splitH", label: "Split side by side", run: () => layout("h") },
+    { group: C, icon: "split-v", keys: "splitV", label: "Split top and bottom", run: () => layout("v") },
+    { group: C, icon: "grid", keys: "grid", label: "Split into four panes", run: () => layout("grid") },
+    { group: C, icon: "keyboard", label: tabs.broadcastActive ? "Disarm broadcast input" : "Broadcast input", run: () => tabs.configureBroadcast() },
+    { group: C, icon: "folder-plus", label: "Save workspace", run: () => saveWorkspace() },
+    { group: C, icon: "folder", label: "Workspaces", run: () => manageWorkspaces() },
+    { group: C, icon: "chevron-right", keys: "nextTab", label: "Next tab", run: () => tabs.cycle(1) },
+    { group: C, icon: "chevron-right", flip: true, keys: "prevTab", label: "Previous tab", run: () => tabs.cycle(-1) },
+    { group: C, icon: "lock", label: "Lock the vault", run: () => lockNow("Locked.") },
+    { group: "Go to", icon: "sessions", label: "Sessions", run: () => showPanel("sessions") },
+    { group: "Go to", icon: "macros", label: "Macros", run: () => showPanel("macros") },
+    { group: "Go to", icon: "folder", label: "SFTP", run: () => showPanel("sftp") },
+    { group: "Go to", icon: "settings", label: "Settings", run: () => openSettings() },
   ];
   if (tabs.focusedPane) {
-    actions.push({ label: "Next pane", run: () => { leavePage(); tabs.cyclePane(1); } }, { label: "Previous pane", run: () => { leavePage(); tabs.cyclePane(-1); } });
-    actions.push({ label: "Find in terminal", run: () => { leavePage(); tabs.openFind(); } });
+    const P = "This tab";
+    actions.push({ group: P, icon: "terminal", keys: "find", label: "Find in terminal", run: () => { leavePage(); tabs.openFind(); } });
+    actions.push({ group: P, icon: "chevron-right", keys: "nextPane", label: "Next pane", run: () => { leavePage(); tabs.cyclePane(1); } }, { group: P, icon: "chevron-right", flip: true, keys: "prevPane", label: "Previous pane", run: () => { leavePage(); tabs.cyclePane(-1); } });
     for (const pane of tabs.allPanes().filter((p) => p.tab === tabs.active && !p.disposed)) {
-      actions.push({ label: `Focus pane: ${pane.title}`, detail: `Pane ${pane.uid}`, run: () => { leavePage(); tabs.focus(pane); pane.term.focus(); } });
+      actions.push({ group: P, icon: "terminal", label: `Focus pane: ${pane.title}`, detail: `Pane ${pane.uid}`, run: () => { leavePage(); tabs.focus(pane); pane.term.focus(); } });
     }
   }
-  for (const session of sidebar.sessions) actions.push({ label: session.name, detail: `Connect · ${session.kind} ${session.environment ?? ""} ${(session.tags ?? []).join(" ")}`, run: () => sidebar.connectSession(session) });
+  for (const session of [...sidebar.sessions].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name))) {
+    const where = session.kind === "ssh" ? `${session.user ? session.user + "@" : ""}${session.host}` : session.kind === "serial" ? "Serial console" : "This PC";
+    actions.push({
+      group: "Connect to a session",
+      icon: session.kind === "ssh" ? "remote" : session.kind === "serial" ? "serial" : "terminal",
+      label: session.name,
+      detail: [where, session.environment, ...(session.tags ?? [])].filter(Boolean).join(" · "),
+      run: () => sidebar.connectSession(session),
+    });
+  }
   void openPalette(actions).catch((e) => toast(messageOf(e), "error"));
 }
 $("btn-palette").addEventListener("click", commandPalette);
