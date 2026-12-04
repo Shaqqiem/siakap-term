@@ -275,7 +275,9 @@ The startup action runs once, the first time you unlock the vault after starting
 
 ### Security keys and WSL
 
-usbipd has to share the key once, and that needs an elevated terminal. Siakap won't try to elevate for you:
+usbipd has to share the key once, and that needs administrator rights. When Siakap finds a key that isn't shared,
+click **Share now**: Windows asks for administrator rights for that one command, and Siakap then attaches the key.
+Or run it yourself in an administrator terminal:
 
 ```powershell
 usbipd list

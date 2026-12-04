@@ -55,6 +55,10 @@ pub enum CoreError {
     Sftp { message: String },
     #[error("{message}")]
     Usbipd { message: String },
+    /// The key needs a one-time `usbipd bind`; the app can offer to run it.
+    #[error("{message}")]
+    #[serde(rename_all = "camelCase")]
+    KeyNotShared { message: String, bus_id: String },
     #[error("cancelled")]
     Cancelled { message: String },
     #[error("{message}")]
@@ -124,3 +128,31 @@ impl From<russh_sftp::client::error::Error> for CoreError {
 }
 
 pub type Result<T, E = CoreError> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod tests {
+    use super::CoreError;
+
+    /// The web view picks its dialogs by these names (src/tabs.ts, src/sftp.ts,
+    /// src/main.ts); renaming a variant must fail here, not in the field.
+    #[test]
+    fn kind_names_the_web_view_matches() {
+        let kind = |e: CoreError| serde_json::to_value(e).unwrap()["kind"].as_str().unwrap().to_string();
+        let m = || "m".to_string();
+        let hk = |known: bool| {
+            if known {
+                CoreError::HostKeyChanged { message: m(), host: m(), port: 22, fingerprint: m(), key_type: m(), known_fingerprint: m() }
+            } else {
+                CoreError::HostKeyUnknown { message: m(), host: m(), port: 22, fingerprint: m(), key_type: m(), public_key: m() }
+            }
+        };
+        assert_eq!(kind(hk(false)), "hostKeyUnknown");
+        assert_eq!(kind(hk(true)), "hostKeyChanged");
+        assert_eq!(kind(CoreError::PasswordRequired { message: m() }), "passwordRequired");
+        assert_eq!(kind(CoreError::PassphraseRequired { message: m() }), "passphraseRequired");
+        assert_eq!(kind(CoreError::RemoteExists { message: m(), path: m() }), "remoteExists");
+        assert_eq!(kind(CoreError::cancelled()), "cancelled");
+        let v = serde_json::to_value(CoreError::KeyNotShared { message: m(), bus_id: "2-2".into() }).unwrap();
+        assert_eq!((v["kind"].as_str(), v["busId"].as_str()), (Some("keyNotShared"), Some("2-2")));
+    }
+}

@@ -285,6 +285,97 @@ pub fn state() -> Result<Vec<Device>> {
     read_state(&usbipd()?, STATE_TIMEOUT)
 }
 
+/// Share the selected key (`usbipd bind`, which needs administrator rights),
+/// then attach it to WSL. Windows shows its own administrator prompt; nothing
+/// happens unless the user agrees there.
+pub fn share_and_attach(sel: &Selection) -> Result<Outcome> {
+    if !valid_bus_id(&sel.bus_id) {
+        return Err(CoreError::usbipd("Invalid BUSID."));
+    }
+    let exe = usbipd()?;
+    let device = find_selected(&read_state(&exe, STATE_TIMEOUT)?, sel)?;
+    let bus = device.bus_id.clone().unwrap_or_default();
+    if !device.shared {
+        // The BUSID was checked above (digits, dash and dots only), so this
+        // one-line parameter string can't carry anything else.
+        let code = run_elevated(&exe, &format!("bind --busid {bus}"), ACTION_TIMEOUT)?;
+        if code != 0 {
+            return Err(CoreError::usbipd(format!(
+                "usbipd bind --busid {bus} failed (exit code {code}).\n\nRun it in an administrator terminal to see why."
+            )));
+        }
+    }
+    // Sharing gives the key a sharing id, so look it up again by BUSID and instance.
+    let start = Instant::now();
+    let shared = loop {
+        let found = read_state(&exe, STATE_TIMEOUT)?.into_iter().find(|d| {
+            d.bus_id.as_deref() == Some(bus.as_str()) && d.instance_id.eq_ignore_ascii_case(&device.instance_id) && d.shared
+        });
+        match found {
+            Some(d) => break d,
+            None if start.elapsed() < VERIFY_BUDGET => std::thread::sleep(VERIFY_POLL),
+            None => {
+                return Err(CoreError::usbipd(format!(
+                    "BUSID {bus} still isn't shared after usbipd bind.\n\nNothing was attached. Check the key in an administrator terminal with: usbipd list"
+                )))
+            }
+        }
+    };
+    let next = Selection { bus_id: bus, instance_id: shared.instance_id, persisted_guid: shared.persisted_guid };
+    act(true, &next)
+}
+
+/// Run `exe` with administrator rights through the standard Windows prompt and
+/// wait for its exit code. Declining the prompt is `Cancelled`.
+#[cfg(windows)]
+fn run_elevated(exe: &str, params: &str, timeout: Duration) -> Result<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (verb, file, args) = (wide("runas"), wide(exe), wide(params));
+    // SAFETY: an all-zero SHELLEXECUTEINFOW is valid (null pointers, no flags);
+    // the strings outlive the call.
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpParameters = args.as_ptr();
+    info.nShow = SW_HIDE;
+    // SAFETY: info is fully set up above.
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        // SAFETY: plain thread-local error read.
+        let e = unsafe { GetLastError() };
+        return Err(if e == ERROR_CANCELLED {
+            CoreError::Cancelled { message: "Sharing was cancelled at the Windows prompt. Nothing was changed.".into() }
+        } else {
+            CoreError::usbipd(format!("Windows could not start usbipd as administrator (error {e})."))
+        });
+    }
+    if info.hProcess.is_null() {
+        return Err(CoreError::usbipd("Windows did not report on the usbipd it started. Check the key with: usbipd list"));
+    }
+    let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    let mut code = 1u32;
+    // SAFETY: hProcess is a valid handle from ShellExecuteExW, closed once here.
+    let ok = unsafe {
+        let ok = WaitForSingleObject(info.hProcess, ms) == WAIT_OBJECT_0 && GetExitCodeProcess(info.hProcess, &mut code) != 0;
+        CloseHandle(info.hProcess);
+        ok
+    };
+    if !ok {
+        return Err(CoreError::usbipd("usbipd bind did not finish in time. Check the key with: usbipd list"));
+    }
+    Ok(code)
+}
+
+#[cfg(not(windows))]
+fn run_elevated(_exe: &str, _params: &str, _timeout: Duration) -> Result<u32> {
+    Err(CoreError::usbipd("Sharing a key needs Windows."))
+}
+
 /// Attach (`attach = true`) the selected key to WSL, or detach it back to Windows.
 pub fn act(attach: bool, sel: &Selection) -> Result<Outcome> {
     if !valid_bus_id(&sel.bus_id) {
@@ -311,9 +402,12 @@ pub fn act(attach: bool, sel: &Selection) -> Result<Outcome> {
         });
     }
     if attach && !device.shared {
-        return Err(CoreError::usbipd(format!(
-            "The security key at BUSID {bus} is not shared yet.\n\nSharing is a one-time step that needs administrator rights. Ask IT, or run this once in an administrator terminal:\n\nusbipd bind --busid {bus}\n\nSiakap did not change anything and does not ask for administrator rights itself."
-        )));
+        return Err(CoreError::KeyNotShared {
+            message: format!(
+                "The security key at BUSID {bus} is not shared yet.\n\nSharing is a one-time step that needs administrator rights. Share now asks Windows for them, for this one command only:\n\nusbipd bind --busid {bus}\n\nYou can also run it yourself in an administrator terminal. Nothing has been changed yet."
+            ),
+            bus_id: bus,
+        });
     }
     let args: Vec<&str> =
         if attach { vec!["attach", "--wsl", "--busid", &bus] } else { vec!["detach", "--busid", &bus] };

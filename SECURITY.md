@@ -126,7 +126,10 @@ shell command line. On Windows they run without a console window. Program locati
 `usbipd` from its standard install folder first, then `PATH`, ignoring any relative `PATH` entries. The current folder
 is never searched. Every usbipd call has a time limit, and its output is validated strictly (bus id format, sharing
 identity, client address, consistent states, no repeated bus ids). The security key action re-checks that the chosen
-device is still the same one before it runs, and never asks for administrator rights.
+device is still the same one before it runs. It asks for administrator rights in one case only: when a key isn't
+shared yet and you click **Share now**. Windows then shows its own administrator prompt for exactly
+`usbipd bind --busid <BUSID>` (the bus id checked to be digits, a dash and dots), and nothing runs unless you agree.
+Siakap never elevates itself or anything else.
 
 **Pasting.** Pasting text that contains line breaks shows you the text (which you can edit) and asks before sending
 it, whichever way you paste: right-click, the menu, `Ctrl+V` or `Ctrl+Shift+V`. Pasted text that is a single line is typed but not run, because

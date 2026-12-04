@@ -431,7 +431,7 @@ export const api = {
   securityKeyReattach: (d: KeyDevice) =>
     invoke<KeyOutcome>("security_key_reattach", { device: { busId: d.busId, instanceId: d.instanceId, persistedGuid: d.persistedGuid } }),
   notifyTest: () => invoke<void>("notify_test"),
-  securityKeyAction: (action: "attach" | "detach", d: KeyDevice) =>
+  securityKeyAction: (action: "attach" | "detach" | "share", d: KeyDevice) =>
     invoke<KeyOutcome>("security_key_action", {
       action,
       device: { busId: d.busId, instanceId: d.instanceId, persistedGuid: d.persistedGuid },

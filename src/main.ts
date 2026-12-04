@@ -9,7 +9,7 @@ import { actionFor, setCustomKeys } from "./keys";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, messageOf, type KeyAvailability, type KeyDevice, type KeyPresence, type Settings, type WslCheck } from "./api";
+import { api, errorOf, messageOf, type KeyAvailability, type KeyDevice, type KeyOutcome, type KeyPresence, type Settings, type WslCheck } from "./api";
 import { hydrateIcons, iconPackFor, iconVariant } from "./icons";
 import { installDiag } from "./diag";
 import { installEggs } from "./eggs";
@@ -1198,11 +1198,20 @@ $("btn-security-key").addEventListener("click", async () => {
       "info",
       2500,
     );
-    const r = pick.action === "reattach" ? await api.securityKeyReattach(pick.device) : await api.securityKeyAction(pick.action, pick.device);
+    let r: KeyOutcome;
+    try {
+      r = pick.action === "reattach" ? await api.securityKeyReattach(pick.device) : await api.securityKeyAction(pick.action, pick.device);
+    } catch (e) {
+      // Sharing needs administrator rights once: offer it, and let Windows ask.
+      if (errorOf(e).kind !== "keyNotShared" || !(await confirmDialog("Security key", messageOf(e), "Share now"))) throw e;
+      toast(`Sharing ${pick.device.busId}… Windows will ask for administrator rights.`, "info", 4000);
+      r = await api.securityKeyAction("share", pick.device);
+    }
     if (r.kind === "already") await alertDialog(r.title, r.message);
     else keyNotice(r.title, r.message, "ok");
   } catch (e) {
-    await alertDialog("Security key", messageOf(e));
+    if (errorOf(e).kind === "cancelled") toast(messageOf(e), "info");
+    else await alertDialog("Security key", messageOf(e));
   } finally {
     keyBusy = false;
     btn.classList.remove("busy");

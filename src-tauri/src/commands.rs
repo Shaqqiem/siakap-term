@@ -2221,12 +2221,13 @@ pub async fn security_key_action(
     device: security_key::Selection,
 ) -> Res<security_key::Outcome> {
     st.ensure_unlocked()?;
-    let attach = match action.as_str() {
-        "attach" => true,
-        "detach" => false,
-        _ => return Err(CoreError::usbipd("Unknown action.")),
-    };
-    let r = tauri::async_runtime::spawn_blocking(move || security_key::act(attach, &device))
+    let r = tauri::async_runtime::spawn_blocking(move || match action.as_str() {
+        "attach" => security_key::act(true, &device),
+        "detach" => security_key::act(false, &device),
+        // Only on a click after the "not shared yet" message; Windows asks before anything runs.
+        "share" => security_key::share_and_attach(&device),
+        _ => Err(CoreError::usbipd("Unknown action.")),
+    })
         .await
         .map_err(|e| CoreError::usbipd(e.to_string()))?;
     // A finished attach/detach also comes as a system notification if Siakap

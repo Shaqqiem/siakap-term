@@ -6,6 +6,10 @@ from this file.
 
 ## [Unreleased]
 
+### Added
+- **Share now for security keys.** When a key isn't shared with WSL yet, the message has a *Share now* button. Windows
+  asks for administrator rights for `usbipd bind` only, and Siakap then attaches the key. Nothing runs unless you agree.
+
 ## [0.14.0] - 2026-12-04
 
 ### Added
