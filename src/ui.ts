@@ -253,6 +253,10 @@ export interface MenuEntry {
   action: () => unknown;
   danger?: boolean;
   disabled?: boolean;
+  /** A coloured dot before the label. */
+  dot?: string;
+  /** Quiet text after the label (a count, a shortcut). */
+  hint?: string;
 }
 
 let openMenu: HTMLElement | null = null;
@@ -294,7 +298,9 @@ export function showMenu(ev: MouseEvent | KeyboardEvent, entries: MenuEntry[]) {
             void Promise.resolve(e.action()).catch((x) => toast(String((x as Error)?.message ?? x), "error"));
           },
         },
+        e.dot ? h("span", { class: "menu-dot", style: `background:${e.dot}`, "aria-hidden": "true" }) : null,
         e.label,
+        e.hint ? h("span", { class: "menu-hint" }, e.hint) : null,
       ),
     ),
   );

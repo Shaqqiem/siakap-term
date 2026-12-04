@@ -7,6 +7,7 @@ import { ConnectionScope, cycleIndex, PromptWaits } from "./workflow";
 import { actionFor } from "./keys";
 import { icon, type IconName } from "./icons";
 import { kapi } from "./companion";
+import { localWhere } from "./platform";
 import { record } from "./diag";
 import { loader } from "./loader";
 import { Terminal, type FontWeight, type ITheme } from "@xterm/xterm";
@@ -79,6 +80,10 @@ export interface Pane {
   sentSize?: string;
   /** SSH cipher negotiated for this connection. */
   cipher?: string;
+  /** When the terminal connected (for the status bar's uptime). */
+  connectedAt?: number;
+  /** Last measured SSH round trip in ms (null: no reply). */
+  rtt?: number | null;
 }
 
 /** Turn low-level errors into something a non-technical colleague can act on. */
@@ -1186,6 +1191,8 @@ export class TabManager {
 
   private markConnected(pane: Pane) {
     pane.status = "connected";
+    pane.connectedAt = Date.now();
+    pane.rtt = undefined;
     record("info", `Terminal ${pane.uid} (${pane.kind}) connected`);
     pane.retries = 0;
     const queued = pane.pending.join("");
@@ -1230,18 +1237,31 @@ export class TabManager {
     if (!this.active || this.activePage) return null;
     const capture = (n: SplitNode): WorkspaceNode => n.type === "split"
       ? { type: "split", dir: n.dir, ratio: n.ratio, a: capture(n.a), b: capture(n.b) }
-      : { type: "leaf", session: n.type === "leaf" ? n.pane.session?.id || null : null };
+      : n.type === "leaf" && !n.pane.session?.id && n.pane.kind === "local"
+        ? { type: "leaf", session: null, shell: n.pane.shellId || "default" } // a WSL or other shell tab from +
+        : { type: "leaf", session: n.type === "leaf" ? n.pane.session?.id || null : null };
     return capture(this.active.root);
   }
 
-  /** Restore closed panes only. No process or network opens until explicit reconnect. */
+  /** Saved sessions come back closed (press R to connect); plain local shells such as WSL start at once. */
   restoreWorkspace(name: string, root: WorkspaceNode, sessions: RedactedSession[]) {
     if (this.vaultLocked || !validWorkspace(root)) return toast("Cannot restore this workspace.", "error");
     const tab: Tab = { uid: uidSeq++, root: null as unknown as SplitNode, focused: null as unknown as Pane,
       el: h("div", { class: "tab-content" }), tabEl: h("div", { class: "tab" }), customTitle: name };
+    const shells: Pane[] = [];
     const build = (n: WorkspaceNode): SplitNode => {
       if (n.type === "split") return { ...n, a: build(n.a), b: build(n.b) };
       const session = sessions.find(s => s.id === n.session);
+      if (!session && n.shell) {
+        // A plain shell (WSL, PowerShell...): local and no secrets, so it starts right away.
+        const id = n.shell === "default" ? "" : n.shell;
+        const pane = this.makePane("local", id.startsWith("wsl:") ? `${id.slice(4)} (WSL)` : kindOf({ kind: "local", shellId: id }).label, tab);
+        pane.shellId = id;
+        pane.reconnect = () => void this.connectLocal(pane);
+        shells.push(pane);
+        if (!tab.focused) tab.focused = pane;
+        return { type: "leaf", pane };
+      }
       if (!session && tab.focused) return this.makeSlot(tab);
       const pane = this.makePane(session?.kind ?? "local", session?.name ?? "Empty workspace pane", tab);
       pane.status = "closed";
@@ -1265,6 +1285,7 @@ export class TabManager {
     this.tabs.push(tab);
     this.workspace.append(tab.el);
     this.activate(tab);
+    for (const p of shells) void this.connectLocal(p);
   }
 
   private place(pane: Pane, where: Where): Pane {
@@ -1805,19 +1826,82 @@ export class TabManager {
     this.renderStatusBar();
   }
 
-  /** Bottom bar for the focused SSH pane: who, where and how it is encrypted. */
+  /**
+   * Bottom bar for the focused pane: what it is, where it points, the SSH
+   * round trip and cipher, then how long it has been connected and which pane.
+   */
   private renderStatusBar() {
     const bar = $("status-bar");
     const p = this.activePage ? undefined : this.active?.focused;
-    const s = p?.kind === "ssh" && p.status === "connected" ? p.session : undefined;
-    bar.classList.toggle("hidden", !s);
-    if (!s) return;
-    const host = s.host.includes(":") ? `[${s.host}]` : s.host;
+    bar.classList.toggle("hidden", !p);
+    if (!p || !this.active) return;
+    const s = p.kind === "ssh" ? p.session : undefined;
+    const host = s ? (s.host.includes(":") ? `[${s.host}]` : s.host) : "";
+    const local = p.kind === "local" ? localWhere(p.shellId ?? "", p.title) : null;
+    const target = s ? `${s.user}@${host}${s.port === 22 ? "" : `:${s.port}`}` : local ? local.folder : p.title;
+    const panes = panesOf(this.active.root);
+    const sep = () => h("span", { class: "sb-sep", "aria-hidden": "true" }, "|");
+    const kind = kindOf(p);
     fill(bar,
-      h("span", { class: "dot connected", "aria-hidden": "true" }), h("span", { class: "tab-kind ssh", title: "SSH" }, icon("remote", 13)),
-      h("span", { class: "mono" }, `${s.user}@${host}${s.port === 22 ? "" : `:${s.port}`}`),
-      p?.cipher ? h("span", { class: "mono muted", title: "Encryption negotiated with the server" }, p.cipher) : null,
+      h("span", { class: "sb-group" },
+        h("span", { class: `dot ${p.status}`, "aria-hidden": "true" }),
+        h("span", { class: "mono sb-kind", title: kind.label }, kind.label.toUpperCase()),
+        ...(local?.distro ? [sep(), h("span", { class: "mono sb-distro", title: "WSL distribution" }, local.distro)] : []),
+        target ? sep() : null,
+        target ? h("span", { class: "mono sb-target", title: target }, target) : null,
+        ...(p.kind === "ssh" && p.status === "connected" ? [sep(), h("span", { class: "mono sb-rtt", "data-k": "rtt", title: "Round trip to the server" })] : []),
+        ...(p.kind === "ssh" && p.cipher ? [sep(), h("span", { class: "mono muted sb-cipher", title: "Encryption negotiated with the server" }, p.cipher)] : []),
+      ),
+      h("span", { class: "sb-group sb-right mono" },
+        this.broadcastActive ? h("span", { class: "sb-broadcast" }, "BROADCAST") : null,
+        h("span", {}, "UTF-8"),
+        ...(p.status === "connected" ? [sep(), h("span", { "data-k": "up", title: "Connected for" })] : []),
+        sep(),
+        h("span", { class: "sb-pane", title: `Pane ${panes.indexOf(p) + 1} of ${panes.length}` }, `PANE ${panes.indexOf(p) + 1}`),
+      ),
     );
+    if (p !== this.rttPane) {
+      this.rttPane = p;
+      this.rttAt = 0; // measure the newly focused connection right away
+    }
+    if (!this.statusTimer) this.statusTimer = window.setInterval(() => this.tickStatus(), 1000);
+    this.tickStatus();
+  }
+
+  private rttPane: Pane | undefined;
+  private rttAt = 0;
+  private rttBusy = false;
+  private statusTimer = 0;
+
+  /** Once a second: the uptime, and every 5 s the focused SSH connection's round trip. */
+  private tickStatus() {
+    const bar = $("status-bar");
+    const p = this.rttPane;
+    if (document.hidden || bar.classList.contains("hidden") || !p || p !== this.active?.focused) return;
+    const up = bar.querySelector("[data-k=up]");
+    if (up && p.connectedAt) {
+      const t = Math.floor((Date.now() - p.connectedAt) / 1000);
+      const two = (n: number) => String(n).padStart(2, "0");
+      up.textContent = `UP ${two(Math.floor(t / 3600))}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
+    }
+    const rtt = bar.querySelector<HTMLElement>("[data-k=rtt]");
+    if (rtt) {
+      rtt.textContent = p.rtt === undefined ? "RTT ..." : p.rtt === null ? "RTT no reply" : `RTT ${p.rtt}ms`;
+      rtt.dataset.level = p.rtt == null ? "bad" : p.rtt < 100 ? "ok" : p.rtt < 300 ? "slow" : "bad";
+    }
+    if (p.kind !== "ssh" || p.status !== "connected" || p.termId === null || this.rttBusy || Date.now() - this.rttAt < 5000) return;
+    this.rttBusy = true;
+    this.rttAt = Date.now();
+    const id = p.termId;
+    api.termRtt(id).then(
+      (ms) => {
+        if (p.termId === id) p.rtt = ms;
+      },
+      () => {},
+    ).finally(() => {
+      this.rttBusy = false;
+      this.tickStatus();
+    });
   }
 }
 

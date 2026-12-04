@@ -893,7 +893,12 @@ fn is_hex_colour(s: &str) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum WorkspaceNode {
-    Leaf { session: Option<String> },
+    Leaf {
+        session: Option<String>,
+        /// The shell a local pane ran (for example `wsl:Ubuntu`), when it wasn't a saved session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<String>,
+    },
     Split { dir: String, ratio: f64, a: Box<WorkspaceNode>, b: Box<WorkspaceNode> },
 }
 
@@ -903,9 +908,13 @@ impl WorkspaceNode {
             return Err(CoreError::invalid("Workspace is too deeply split."));
         }
         match self {
-            Self::Leaf { session } => {
+            Self::Leaf { session, shell } => {
                 if session.as_ref().is_some_and(|s| s.is_empty() || s.len() > 128 || s.chars().any(char::is_control)) {
                     return Err(CoreError::invalid("Invalid workspace session reference."));
+                }
+                // A shell id is a name like pwsh, cmd or wsl:<distro>, never a command line.
+                if shell.as_ref().is_some_and(|s| s.is_empty() || s.len() > 64 || !s.chars().all(|c| c.is_ascii_alphanumeric() || "._-: ".contains(c))) {
+                    return Err(CoreError::invalid("Invalid workspace shell."));
                 }
                 Ok(1)
             }
@@ -1110,7 +1119,15 @@ mod tests {
     fn workspace_defaults_and_bounds() {
         let old: VaultData = serde_json::from_str("{}").unwrap();
         assert!(old.workspaces.is_empty());
-        let leaf = WorkspaceNode::Leaf { session: Some("saved-id".into()) };
+        let leaf = WorkspaceNode::Leaf { session: Some("saved-id".into()), shell: None };
+        let wsl: WorkspaceNode = serde_json::from_str(r#"{"type":"leaf","session":null,"shell":"wsl:Ubuntu-22.04"}"#).unwrap();
+        assert_eq!(wsl.validate(0).unwrap(), 1);
+        let old: WorkspaceNode = serde_json::from_str(r#"{"type":"leaf","session":null}"#).unwrap();
+        assert_eq!(old.validate(0).unwrap(), 1);
+        for bad in ["wsl:Ubuntu;rm -rf /", "a\nb", ""] {
+            let n = WorkspaceNode::Leaf { session: None, shell: Some(bad.into()) };
+            assert!(n.validate(0).is_err(), "{bad}");
+        }
         let split =
             WorkspaceNode::Split { dir: "h".into(), ratio: 0.5, a: Box::new(leaf.clone()), b: Box::new(leaf.clone()) };
         assert_eq!(split.validate(0).unwrap(), 2);

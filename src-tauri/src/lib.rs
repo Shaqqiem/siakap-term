@@ -284,6 +284,7 @@ pub fn run() {
             commands::term_serial_break,
             commands::sftp_home,
             commands::sftp_list,
+            commands::term_rtt,
             commands::sftp_mkdir,
             commands::sftp_rename,
             commands::sftp_remove,

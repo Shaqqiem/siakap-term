@@ -29,6 +29,7 @@ import { Sidebar } from "./sidebar";
 import { TabManager, chooseShell, type Pane, type Slot, type Where } from "./tabs";
 import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpen, modal, promptDialog, showMenu, toast } from "./ui";
 import { icon } from "./icons";
+import { workspaceColour, workspaceSessions } from "./workspace";
 import { APP_VERSION, FIRST_SEEN, compareVersions, markSeen, pendingTour, readSeen, runTour, stepsSince, tourRunning, type TourStep } from "./tour";
 
 // Lets CSS adapt to the platform (e.g. macOS keeps its own window buttons).
@@ -1340,9 +1341,28 @@ async function saveWorkspace() {
   if (!root) return toast("Open a terminal tab first.", "info");
   const name = await promptDialog("Save workspace", "Workspace name", { okLabel: "Save", hint: "Only the layout and saved session references are stored." });
   if (name === null || !$('lock').classList.contains('hidden')) return;
-  try { await api.workspaceSave(name, root); toast("Workspace saved.", "ok"); }
+  try { await api.workspaceSave(name, root); showWorkspace(name.trim() || name); toast("Workspace saved.", "ok"); }
   catch (e) { toast(messageOf(e), "error"); }
 }
+
+/** The workspace switcher at the start of the tab bar: which one you opened last. */
+function showWorkspace(name: string | null) {
+  const b = $("btn-workspace");
+  b.querySelector<HTMLElement>(".ws-dot")!.style.background = name ? workspaceColour(name) : "";
+  b.querySelector(".ws-name")!.textContent = name ?? "Workspace";
+  b.classList.toggle("none", !name);
+}
+$("btn-workspace").addEventListener("click", async (ev) => {
+  let items: Awaited<ReturnType<typeof api.workspacesList>> = [];
+  try { items = await api.workspacesList(); } catch (e) { return toast(messageOf(e), "error"); }
+  if (!$('lock').classList.contains('hidden')) return;
+  const count = (n: number) => (n === 1 ? "1 pane" : `${n} panes`);
+  showMenu(ev, [
+    ...items.map((w) => ({ label: w.name, dot: workspaceColour(w.name), hint: count(workspaceSessions(w.root)), action: () => { leavePage(); tabs.restoreWorkspace(w.name, w.root, sidebar.sessions); showWorkspace(w.name); } })),
+    { label: items.length ? "Save the current tab as a workspace..." : "Save the current tab as your first workspace...", action: () => saveWorkspace() },
+    ...(items.length ? [{ label: "Manage workspaces...", action: () => manageWorkspaces() }] : []),
+  ]);
+});
 
 async function manageWorkspaces() {
   try {
@@ -1361,7 +1381,7 @@ async function manageWorkspaces() {
     if (!item) return;
     if (choice.remove) {
       if (await confirmDialog("Delete workspace?", "Saved sessions will not be deleted.", "Delete") && $('lock').classList.contains('hidden')) await api.workspaceDelete(item.id);
-    } else { leavePage(); tabs.restoreWorkspace(item.name, item.root, sidebar.sessions); }
+    } else { leavePage(); tabs.restoreWorkspace(item.name, item.root, sidebar.sessions); showWorkspace(item.name); }
   } catch (e) { toast(messageOf(e), "error"); }
 }
 

@@ -12,10 +12,15 @@ from this file.
   the fishing game. Click the bowl to see it up close and give it a name. Kapi only learns that something happened
   (a command finished, a connection dropped), never what was on screen, and it is never shown on the lock screen.
   Pick the pet, switch it off or make it quiet in *Settings → Appearance → Sound and effects*.
+- **Workspace switcher.** A button left of the tabs lists saved workspaces with their pane count, saves the current tab
+  as a workspace and opens the manager. Workspaces now remember local shells too (PowerShell, cmd, each WSL distro),
+  and those panes start again when the workspace opens.
 
 ### Changed
 - **Tab icons instead of text badges.** Each tab shows an icon for its type: SSH, serial, PowerShell, Command Prompt,
   WSL or another terminal. Hover the icon for its name. The SSH label in the connection bar is an icon too.
+- **Status bar for every tab.** It now shows on local tabs too: the type, the WSL distro and folder, uptime and pane
+  number. SSH tabs add `user@host:port`, round-trip time and the cipher.
 
 ## [0.13.0] - 2026-12-04
 

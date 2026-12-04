@@ -75,8 +75,8 @@ fn add_metadata(data: &mut VaultData) -> siakap_core::Result<()> {
     let root = WorkspaceNode::Split {
         dir: "h".into(),
         ratio: 0.4,
-        a: Box::new(WorkspaceNode::Leaf { session: Some(session.id.clone()) }),
-        b: Box::new(WorkspaceNode::Leaf { session: Some("fixture-local".into()) }),
+        a: Box::new(WorkspaceNode::Leaf { session: Some(session.id.clone()), shell: None }),
+        b: Box::new(WorkspaceNode::Leaf { session: Some("fixture-local".into()), shell: None }),
     };
     assert_eq!(root.validate(0)?, 2);
     data.workspaces.push(Workspace { id: "fixture-workspace".into(), name: "Fixture layout".into(), root });
@@ -96,9 +96,9 @@ fn check_new_metadata(data: &VaultData) {
         WorkspaceNode::Split { dir, ratio, a, b } => {
             assert_eq!(dir, "h");
             assert_eq!(*ratio, 0.4);
-            assert!(matches!(a.as_ref(), WorkspaceNode::Leaf { session } if session.as_deref() == Some("fixture-ssh")));
+            assert!(matches!(a.as_ref(), WorkspaceNode::Leaf { session, .. } if session.as_deref() == Some("fixture-ssh")));
             assert!(
-                matches!(b.as_ref(), WorkspaceNode::Leaf { session } if session.as_deref() == Some("fixture-local"))
+                matches!(b.as_ref(), WorkspaceNode::Leaf { session, .. } if session.as_deref() == Some("fixture-local"))
             );
         }
         _ => panic!("workspace split missing"),

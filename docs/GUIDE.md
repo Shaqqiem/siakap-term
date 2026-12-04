@@ -15,8 +15,14 @@ security keys and building from source. For what's new in each version, see the 
   sessions, in tabs that split side by side, top and bottom, or straight into a 2×2 grid. You can drag the dividers.
 - **Commands.** Click *Commands* (top right) to search saved sessions, splits, panes and settings, then press Enter.
   It also holds *Quick SSH connect* (type `user@host` or `user@host:port`; nothing is saved, the host key is still
-  checked), *Workspaces* (save a split layout and bring it back later, disconnected until you connect each pane) and
-  next/previous pane. You can give it a shortcut in Settings → Shortcuts.
+  checked), *Workspaces* and
+  next/previous pane.
+- **Workspaces.** The switcher left of the tabs saves the current tab's split layout under a name and brings it back.
+  Local panes (PowerShell, cmd, each WSL distro) start again by themselves; saved SSH sessions come back
+  disconnected until you press R in each pane.
+- **Status bar.** Along the bottom for the focused pane: its type, the WSL distro and folder, or for SSH the
+  `user@host:port`, round-trip time (measured over the open connection every 5 s while the tab is focused) and cipher,
+  then uptime and pane number. Turn it off in Settings. You can give it a shortcut in Settings → Shortcuts.
 - **Favorites, tags and colours.** In the session editor's *Organise* section, star a session, give it tags, an
   environment such as Production (shown as a tag, Production in red) and a colour. The star beside search shows only
   favourites, and search finds tags and environments too.

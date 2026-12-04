@@ -324,6 +324,16 @@ impl SshConnection {
         self.handle.is_closed()
     }
 
+    /// Round trip to the server in milliseconds: one keepalive request and its
+    /// reply over this connection. None if there was no reply within 5 seconds.
+    pub async fn ping_ms(&self) -> Option<u32> {
+        let start = std::time::Instant::now();
+        match tokio::time::timeout(std::time::Duration::from_secs(5), self.handle.send_ping()).await {
+            Ok(Ok(())) => Some(start.elapsed().as_millis().min(u128::from(u32::MAX)) as u32),
+            _ => None,
+        }
+    }
+
     pub async fn open_shell(self: &Arc<Self>, cols: u16, rows: u16, sink: EventSink) -> Result<SshShell> {
         let mut channel = self.handle.channel_open_session().await?;
         channel

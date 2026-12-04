@@ -44,3 +44,13 @@ export function keyState(usable: boolean, presence: { connected: boolean; attach
   if (presence.connected) return { state: "off", title: "Security key: on Windows, not attached to WSL. Click to attach it." };
   return { state: "na", title: "Security key: none found. Plug it in." };
 }
+
+/**
+ * Where a local shell is, for the status bar: the WSL distro from the shell id
+ * and the folder from the window title most shells set ("user@host: ~/src").
+ */
+export function localWhere(shellId: string, title: string): { distro: string; folder: string } {
+  const distro = shellId.startsWith("wsl:") ? shellId.slice(4) : "";
+  const m = /^[^@\s]+@[^:\s]+:\s*(.+)$/.exec(title.trim());
+  return { distro, folder: m ? m[1] : title };
+}

@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validWorkspace, type WorkspaceNode } from "./workspace.ts";
+import { validWorkspace, workspaceColour, workspaceSessions, type WorkspaceNode } from "./workspace.ts";
+
+test("workspace counts the panes that open a session, and keeps a colour per name", () => {
+  const leaf = (session: string | null): WorkspaceNode => ({ type: "leaf", session });
+  const root: WorkspaceNode = { type: "split", dir: "h", ratio: 0.5, a: leaf("a"), b: { type: "split", dir: "v", ratio: 0.5, a: leaf(null), b: leaf("b") } };
+  assert.equal(workspaceSessions(root), 2);
+  assert.equal(workspaceSessions(leaf(null)), 0);
+  assert.equal(workspaceSessions({ type: "leaf", session: null, shell: "wsl:Ubuntu" }), 1);
+  assert.equal(validWorkspace({ type: "leaf", session: null, shell: "wsl:Ubuntu-22.04" }), 1);
+  assert.equal(validWorkspace({ type: "leaf", session: null, shell: "wsl:x;calc" }), 0);
+  assert.equal(workspaceColour("Production"), workspaceColour("Production"));
+  assert.match(workspaceColour(""), /^#[0-9a-f]{6}$/);
+});
 const leaf: WorkspaceNode = { type: "leaf", session: "saved-id" };
 const split = (a: WorkspaceNode, b: WorkspaceNode): WorkspaceNode => ({ type: "split", dir: "h", ratio: .5, a, b });
 test("workspace accepts four cells and rejects five", () => {

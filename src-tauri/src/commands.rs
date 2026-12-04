@@ -1267,6 +1267,16 @@ pub async fn term_serial_break(st: State<'_, AppState>, id: u32) -> Res<()> {
 
 // ---------------------------------------------------------------- sftp
 
+/// Round-trip time of an SSH tab's connection, for the status bar. None for other tabs or no reply.
+#[tauri::command]
+pub async fn term_rtt(st: State<'_, AppState>, id: u32) -> Res<Option<u32>> {
+    let t = st.term(id)?;
+    let Term::Ssh { conn, .. } = &*t else { return Ok(None) };
+    let conn = conn.clone();
+    drop(t);
+    Ok(conn.ping_ms().await)
+}
+
 async fn sftp_for(st: &AppState, id: u32) -> Res<Arc<Sftp>> {
     let generation = st.open_generation()?;
     let t = st.term(id)?;
