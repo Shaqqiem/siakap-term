@@ -6,6 +6,8 @@ from this file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-04
+
 ### Added
 - **Kapi, the companion.** A pixel pet above Lock: a siakap in a bowl, or a cat or a dog in a little room. It cheers when a long command finishes, worries
   when one fails, follows your connections, hides when a server's key has changed, and grows as you catch fish in

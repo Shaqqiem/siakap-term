@@ -461,6 +461,24 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.14.0",
+    title: "Workspaces",
+    text: "Save the tab you have open, splits and all, as a workspace, and open it again from here. Terminals, PowerShell and WSL panes start by themselves; SSH panes wait until you press R.",
+    target: "#btn-workspace",
+  },
+  {
+    since: "0.14.0",
+    title: "Status bar",
+    text: "The bar along the bottom shows the focused pane: its type, the WSL distro or the SSH server with its round-trip time, how long it has been open and its pane number. You can turn it off in Settings.",
+    target: "#status-bar",
+  },
+  {
+    since: "0.14.0",
+    title: "Meet Kapi",
+    text: "Kapi reacts when long commands finish, connections drop or keys change. Click it to give it a name. In Settings > Appearance > Sound and effects you can pick a siakap, a cat or a dog, or turn it off.",
+    target: ".kapi-bowl",
+  },
+  {
     since: "0.13.0",
     title: "Settings, rearranged",
     text: "Settings now has eight categories, and search looks through all of them at once. Changes show straight away and are kept when you click Save (or press Ctrl+S); Discard puts them back.",
