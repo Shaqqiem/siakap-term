@@ -923,6 +923,10 @@ export class SettingsPanel {
       this.sub("Screensaver"),
       this.choice("screensaverMinutes", "Show the swimming siakap after", "Pixel-art siakap swim across the screen when you're away. Move the mouse or press a key to come back; that key isn't typed anywhere.", [["0", "Never"], ["2", "2 minutes"], ["5", "5 minutes"], ["10", "10 minutes"], ["15", "15 minutes"], ["30", "30 minutes"]], (v) => Number(v)),
       this.row("Preview", "", h("button", { type: "button", onclick: () => this.onPreviewScreensaver?.() }, "Show it now")),
+      this.sub("Companion"),
+      this.toggle("companion", "Show Kapi, the companion", "A pixel pet above Lock. It reacts to finished commands, connections and warnings, and grows when you catch fish. It only learns that something happened, never what was on screen. Click the bowl to see it up close."),
+      this.choice("companionPet", "Companion", "Kapi can be a siakap in a bowl, or a cat or a dog in a little room. It keeps its name and everything it has eaten.", [["siakap", "Siakap"], ["cat", "Cat"], ["dog", "Dog"]], (v) => v as Settings["companionPet"]),
+      this.toggle("companionQuiet", "Quiet mode", "Kapi still moves but says nothing, except for a changed server key or a security key touch."),
       this.sub("Games"),
       this.row(
         "Fishing",

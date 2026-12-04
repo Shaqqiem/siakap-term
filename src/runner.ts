@@ -6,6 +6,7 @@
 //     setting) lets the user change the commands for this run only;
 //   * it stops if that pane closes or focus moves elsewhere, and every wait can
 //     be cancelled.
+import { kapi } from "./companion";
 import { sameConnection } from "./workflow";
 import { api, messageOf, type Macro } from "./api";
 import { loader } from "./loader";
@@ -201,6 +202,7 @@ export class MacroRunner {
     bar.replaceChildren(loader(13), announcement, label, h("button", { onclick: () => this.stop() }, icon("stop", 12), "Stop macro"));
     bar.classList.remove("hidden");
     const delay = Math.max(0, this.tabs.settings.lineDelayMs);
+    kapi({ e: "macroStart" });
     try {
       for (let i = 0; i < steps.length; i++) {
         const s = steps[i];
@@ -214,6 +216,7 @@ export class MacroRunner {
           await api.termWrite(termId, text);
           if (!valid()) throw new Aborted("the target session changed or the macro was stopped");
           this.tabs.noteInput(pane, text);
+          if (s.op === "line") kapi({ e: "macroLine" });
           // Pause between commands only, so the macro is finished as soon as the last one is sent.
           if (i < steps.length - 1) await sleep(s.op === "line" ? delay : 50, ctl.signal);
         }
@@ -225,6 +228,7 @@ export class MacroRunner {
       else toast(messageOf(e), "error");
       return false;
     } finally {
+      kapi({ e: "macroEnd" });
       bar.classList.add("hidden");
       bar.replaceChildren();
     }

@@ -1,0 +1,747 @@
+// Kapi, the companion: a pixel siakap in a bowl on the rail that reacts to what
+// happens in Siakap. It only ever gets event types (a command finished, a
+// connection dropped); never terminal text, server names, commands or keys.
+// No network, nothing logged. Its few numbers live in this PC's local storage.
+import { decorativeMotionAllowed } from "./motion";
+import { COLOURS, FISH, GOLD } from "./screensaver";
+import { cleanName, cleanRun, dayNumber, feed, growth, parseSave, STAGES, stageOf, type KapiSave, type Unlock } from "./kapistate";
+import { h, isModalOpen } from "./ui";
+import { CAT, CAT_COLOURS, DOG, DOG_COLOURS, type Pose } from "./pets";
+
+export type Pet = "siakap" | "cat" | "dog";
+const STAGE_NAMES: Record<Pet, string[]> = {
+  siakap: ["fry", "juvenile", "big siakap"],
+  cat: ["kitten", "young cat", "big cat"],
+  dog: ["puppy", "young dog", "big dog"],
+};
+/** The few lines that differ between a fish, a cat and a dog. */
+const PET_LINES: Record<Pet, { fail: string[]; siakap: string; late: string; gold: string }> = {
+  siakap: { fail: ["Blub... that one failed.", "Hmm. Try again?"], siakap: "That's... a cousin. Let it go.", late: "Sudah lewat ni. Headlamp on.", gold: "Key-shaped rock" },
+  cat: { fail: ["Mrrp... that one failed.", "Hmm. Try again?"], siakap: "A whole siakap. Sedap!", late: "Sudah lewat ni. I'll keep you company.", gold: "Golden coat" },
+  dog: { fail: ["Woof? That one failed.", "Hmm. Try again?"], siakap: "A whole siakap. Best day ever.", late: "Sudah lewat ni. I'll keep watch.", gold: "Golden coat" },
+};
+const SPRITE_H = 13;
+const SPRITE_W = 18;
+const GOLD_FUR: Record<string, string> = { F: "#f5c542", D: "#d4a017", L: "#fff1a8" };
+
+export type KapiEvent =
+  | { e: "running" | "ok" | "fail" }
+  | { e: "connect" | "drop" | "unlock" }
+  | { e: "newkey" | "changed" | "changedDone" | "touch" | "touchDone" }
+  | { e: "newkeyDone"; trusted: boolean }
+  | { e: "macroStart" | "macroLine" | "macroEnd" }
+  | { e: "catch"; kind: string };
+
+let sink: ((ev: KapiEvent) => void) | null = null;
+/** Tell Kapi something happened. Does nothing while it's switched off. */
+export const kapi = (ev: KapiEvent) => sink?.(ev);
+
+type Mood = "swim" | "happy" | "fail" | "watch" | "careful" | "alarm" | "touch" | "macro" | "sleep" | "up" | "down" | "eat";
+const MOODS: Record<Mood, string> = {
+  swim: "Swimming about",
+  happy: "Happy: that worked",
+  fail: "Worried: something failed",
+  watch: "Watching a long command",
+  careful: "Careful: a server it hasn't met",
+  alarm: "Hiding: a server's key changed",
+  touch: "Pointing at your security key",
+  macro: "Swimming along with the macro",
+  sleep: "Asleep",
+  up: "Happy: connected",
+  down: "Sad: connection dropped",
+  eat: "Eating",
+};
+const SPEED: Record<Mood, number> = { swim: 0.22, happy: 0.45, up: 0.4, fail: 0.08, down: 0.05, watch: 0, careful: 0.1, alarm: 0, touch: 0, macro: 0.15, sleep: 0, eat: 0.3 };
+const TILT: Partial<Record<Mood, number>> = { fail: 0.9, down: 0.9, touch: 1.6, careful: -0.4 };
+const TIPS = [
+  "Type user@host in the Sessions search and press Enter to connect.",
+  "Right-click a quick-connect tab and pick Save as session to keep it.",
+  "Settings search looks through every category at once.",
+  "Backups are scrambled, and saved passwords are never in them.",
+  "Ctrl+Shift+P opens the command palette.",
+];
+const UNLOCK_LINE: Record<Unlock, string> = {
+  coral: "Found some coral for the bowl.",
+  router: "Five clean runs. I got a tiny router.",
+  rock: "A golden one... I feel shiny.",
+};
+const DECOS: [Unlock, string, string][] = [
+  ["coral", "Coral", "2 fish"],
+  ["router", "Tiny router", "5 clean runs"],
+  ["rock", "", "golden siakap"],
+];
+const KEY = "siakap.kapi";
+const IDLE_MS = 5 * 60_000;
+const LONG_MS = 5000;
+const pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+
+interface Look {
+  gold?: boolean;
+  sleep?: boolean;
+  squint?: boolean;
+  wag?: number;
+  tilt?: number;
+  lamp?: boolean;
+}
+
+/** The screensaver's siakap, with closed eyes, a squint, a tilt and a headlamp. */
+function paint(g: CanvasRenderingContext2D, x: number, y: number, px: number, dir: 1 | -1, o: Look) {
+  const col = o.gold ? GOLD : COLOURS;
+  FISH.forEach((row, ry) => {
+    for (let rx = 0; rx < row.length; rx++) {
+      let k = row[rx];
+      if (k === ".") continue;
+      if (o.sleep && (k === "E" || k === "P")) k = "B";
+      if (o.squint && k === "E") k = "P";
+      const sx = dir === 1 ? rx : row.length - 1 - rx;
+      const dy = (k === "T" ? (o.wag ?? 0) * 0.5 : 0) + ((o.tilt ?? 0) * (rx - 11)) / 11;
+      g.fillStyle = col[k];
+      g.fillRect(x + sx * px, y + (ry + dy) * px, px, px);
+    }
+  });
+  if (o.lamp) {
+    const ex = dir === 1 ? x + 17 * px : x + 4 * px;
+    g.fillStyle = "#3a3f47";
+    g.fillRect(ex - px, y, px * 3, px);
+    g.fillStyle = "#ffe27a";
+    g.fillRect(ex, y - px, px, px);
+    const gr = g.createLinearGradient(ex, y, ex + dir * 20 * px, y);
+    gr.addColorStop(0, "rgba(255,226,122,.35)");
+    gr.addColorStop(1, "rgba(255,226,122,0)");
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(ex, y);
+    g.lineTo(ex + dir * 22 * px, y - 6 * px);
+    g.lineTo(ex + dir * 22 * px, y + 8 * px);
+    g.fill();
+  }
+}
+
+export class Companion {
+  readonly el: HTMLButtonElement;
+  private label = h("div", { class: "kapi-label", "aria-hidden": "true" }, "Kapi");
+  private canvas = h("canvas", { "aria-hidden": "true" }) as HTMLCanvasElement;
+  // Decorative: Narrator users get the same news from toasts and dialogs.
+  private bubble = h("div", { class: "kapi-say", "aria-hidden": "true" });
+  private card: HTMLElement | null = null;
+  private save: KapiSave;
+  private on = false;
+  private quiet = false;
+  private pet: Pet = "siakap";
+  private mood: Mood = "swim";
+  private until = 0;
+  private hide = false;
+  private macro = false;
+  private x = 12;
+  private y = 18;
+  private vy = 0;
+  private dir: 1 | -1 = 1;
+  private bubbles: { x: number; y: number; r: number }[] = [];
+  private runs = 0;
+  private unlocks = 0;
+  private isNew = false;
+  private ssh = 0;
+  private lastInput = Date.now();
+  private watchTimer = 0;
+  private watching = false;
+  private sayTimer = 0;
+  private lastSaid = 0;
+  private lampSaid = false;
+  private raf = 0;
+  private last = 0;
+
+  constructor() {
+    this.save = this.load();
+    if (this.isNew) this.store();
+    this.el = h("button", { class: "kapi-bowl", "aria-haspopup": "dialog", title: "" }, this.canvas) as HTMLButtonElement;
+    this.el.addEventListener("click", () => this.toggleCard());
+    this.named();
+    const seen = () => {
+      this.lastInput = Date.now();
+      if (this.mood === "sleep") this.setMood("swim");
+    };
+    window.addEventListener("keydown", seen, { capture: true, passive: true });
+    window.addEventListener("pointerdown", seen, { capture: true, passive: true });
+    window.setInterval(() => {
+      if (this.on && this.mood !== "sleep" && !this.until && Date.now() - this.lastInput > IDLE_MS) this.setMood("sleep", 0);
+    }, 15_000);
+    matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => this.kick());
+    document.addEventListener("visibilitychange", () => this.kick());
+  }
+
+  configure(on: boolean, quiet: boolean, pet: Pet) {
+    this.on = on;
+    this.quiet = quiet;
+    if (pet !== this.pet) {
+      this.pet = pet;
+      this.y = pet === "siakap" ? 18 : 0;
+      this.vy = 0;
+      this.bubbles = [];
+      this.refreshCard();
+    }
+    this.el.classList.toggle("hidden", !on);
+    this.label.classList.toggle("hidden", !on);
+    if (!on) {
+      this.closeCard();
+      this.bubble.classList.remove("show");
+      sink = null;
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      return;
+    }
+    if (!this.bubble.isConnected) document.getElementById("app")?.append(this.bubble);
+    this.el.after(this.label);
+    sink = (ev) => this.onEvent(ev);
+    this.kick();
+  }
+
+  // ------------------------------------------------------------ events
+
+  private onEvent(ev: KapiEvent) {
+    if (this.mood === "sleep" && ev.e !== "running") this.setMood("swim");
+    switch (ev.e) {
+      case "running":
+        if (this.macro) return;
+        window.clearTimeout(this.watchTimer);
+        this.watchTimer = window.setTimeout(() => {
+          this.watching = true;
+          this.setMood("watch", 0);
+          this.say("I'll keep an eye on it.");
+        }, LONG_MS);
+        return;
+      case "ok":
+      case "fail": {
+        window.clearTimeout(this.watchTimer);
+        const long = this.watching;
+        this.watching = false;
+        if (this.macro) return;
+        if (ev.e === "fail") {
+          this.setMood("fail", 3200);
+          this.say(long ? "That long one failed." : pick(PET_LINES[this.pet].fail));
+          return;
+        }
+        this.runs++;
+        this.setMood("happy");
+        this.vy = -1.6;
+        if (long) this.say(pick(["Done. Took a while, that one.", "Finished. Sedap."]));
+        this.unlocked(cleanRun(this.save, this.runs));
+        return;
+      }
+      case "connect":
+        this.ssh++;
+        this.setMood("up");
+        this.vy = -1.3;
+        this.say(pick(["Connected. Selamat datang.", "We're in."]));
+        return;
+      case "drop":
+        this.setMood("down", 3500);
+        this.say("Lost the connection.");
+        return;
+      case "unlock":
+        // The first unlock after starting is just opening the app.
+        if (this.unlocks++ === 0) {
+          if (this.isNew) window.setTimeout(() => this.say(`Hi. I'm ${this.save.name}. I live down here.`, false, 4000, true), 1500);
+          return;
+        }
+        this.setMood("happy");
+        this.vy = -1.3;
+        this.say("Welcome back.");
+        return;
+      case "newkey":
+        this.setMood("careful", 0);
+        this.say("Haven't met this one. Check the fingerprint.", false, 4000);
+        return;
+      case "newkeyDone":
+        this.setMood("swim");
+        this.say(ev.trusted ? "Okay, noted." : "Fair enough.");
+        return;
+      case "changed":
+        this.hide = true;
+        this.el.classList.add("alarm");
+        this.setMood("alarm", 0);
+        this.say("Its key changed. I'm not going out there.", true, 6000);
+        return;
+      case "changedDone":
+        this.hide = false;
+        this.el.classList.remove("alarm");
+        this.setMood("careful", 2500);
+        this.say("Phew. Good call.", true, 2000);
+        return;
+      case "touch":
+        this.setMood("touch", 0);
+        this.say("Touch your security key.", true, 4000);
+        return;
+      case "touchDone":
+        if (this.mood === "touch") this.setMood("swim");
+        return;
+      case "macroStart":
+        this.macro = true;
+        this.setMood("macro", 0);
+        return;
+      case "macroLine":
+        this.vy = -0.8;
+        return;
+      case "macroEnd":
+        this.macro = false;
+        this.setMood("happy");
+        this.vy = -1.3;
+        this.say("Macro done. I stayed quiet.");
+        return;
+      case "catch":
+        return this.ate(ev.kind);
+    }
+  }
+
+  private ate(kind: string) {
+    if (kind === "boot") return this.say("A boot. I'll pass.");
+    if (kind === "siakap" && this.pet === "siakap") return this.say(PET_LINES.siakap.siakap);
+    const golden = kind === "golden";
+    const r = feed(this.save, golden);
+    this.store();
+    this.setMood("eat", 1600);
+    this.vy = -0.8;
+    const lines: Record<string, string> = { kembung: "Kembung! My favourite.", tilapia: "Tilapia again? Okay lah.", keli: "Keli. Crunchy." };
+    if (!golden) this.say(kind === "siakap" ? PET_LINES[this.pet].siakap : (lines[kind] ?? "Sedap."));
+    if (r.grew) window.setTimeout(() => this.say(`I grew. ${cap(STAGE_NAMES[this.pet][stageOf(this.save.fish)])} now.`, false, 3000, true), 1800);
+    this.unlocked(r.unlocked);
+  }
+
+  private unlocked(list: Unlock[]) {
+    if (!list.length) return;
+    this.store();
+    list.forEach((u, i) => window.setTimeout(() => this.say(UNLOCK_LINE[u], false, 3200, true), u === "rock" ? 0 : 2400 + i * 2000));
+    this.refreshCard();
+  }
+
+  private setMood(m: Mood, ms = 2600) {
+    this.mood = m;
+    this.until = ms ? performance.now() + ms : 0;
+    this.refreshCard();
+    this.kick();
+  }
+
+  /**
+   * Routine lines wait 15 s after the last one, stay quiet in quiet mode and
+   * while a dialog is open. Loud lines (a changed key, a key touch) always show.
+   */
+  private say(text: string, loud = false, ms = 3200, force = false) {
+    const now = Date.now();
+    if (!loud && (this.quiet || this.macro || isModalOpen() || (!force && now - this.lastSaid < 15_000))) return;
+    this.lastSaid = now;
+    const r = this.el.getBoundingClientRect();
+    if (!r.width) return;
+    const b = this.bubble;
+    b.textContent = text;
+    b.classList.toggle("loud", loud);
+    const right = r.left > innerWidth / 2;
+    b.classList.toggle("from-right", right);
+    b.style.bottom = `${Math.max(8, innerHeight - r.bottom)}px`;
+    b.style.left = right ? "" : `${r.right + 10}px`;
+    b.style.right = right ? `${innerWidth - r.left + 10}px` : "";
+    b.classList.add("show");
+    window.clearTimeout(this.sayTimer);
+    this.sayTimer = window.setTimeout(() => b.classList.remove("show"), ms);
+  }
+
+  // ------------------------------------------------------------ saved state
+
+  private load(): KapiSave {
+    try {
+      const raw = localStorage.getItem(KEY);
+      this.isNew = raw === null;
+      return parseSave(raw);
+    } catch {
+      return parseSave(null);
+    }
+  }
+
+  private store() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(this.save));
+    } catch {
+      /* a convenience only */
+    }
+  }
+
+  private named() {
+    const n = this.save.name;
+    this.label.textContent = n;
+    this.el.setAttribute("aria-label", `${n}, your companion`);
+    this.el.title = n;
+  }
+
+  // ------------------------------------------------------------ card
+
+  private toggleCard() {
+    if (this.card) return this.closeCard();
+    if (this.mood === "sleep") {
+      this.setMood("swim");
+      this.say("Oh, hi.", false, 2000, true);
+    }
+    const cv = h("canvas", { "aria-hidden": "true" }) as HTMLCanvasElement;
+    const name = h("input", { value: this.save.name, maxlength: 16, "aria-label": "Name", spellcheck: "false" }) as HTMLInputElement;
+    name.addEventListener("change", () => {
+      this.save.name = cleanName(name.value) || "Kapi";
+      name.value = this.save.name;
+      this.store();
+      this.named();
+    });
+    const card = h(
+      "div",
+      { class: "kapi-card", role: "dialog", "aria-label": this.save.name },
+      cv,
+      h("h3", {}, name, h("span", { class: "muted small", "data-k": "stage" })),
+      h("div", { class: "muted small", "data-k": "mood" }),
+      h("div", { class: "kapi-grow", title: "Growth" }, h("i", { "data-k": "bar" })),
+      h("div", { class: "muted small", "data-k": "grow" }),
+      h(
+        "div",
+        { class: "kapi-stats" },
+        h("span", {}, "Fish eaten ", h("b", { "data-k": "fish" })),
+        h("span", {}, "Clean runs ", h("b", { "data-k": "runs" })),
+        h("span", {}, "Connections ", h("b", { "data-k": "ssh" })),
+        h("span", {}, "Days together ", h("b", { "data-k": "days" })),
+      ),
+      h("div", { class: "kapi-tip small", "data-k": "tip" }),
+      h("div", { class: "kapi-decos", "data-k": "decos" }),
+      h("p", { class: "muted small kapi-note" }, "Clean runs and connections count since Siakap started. Kapi only learns that something happened, never what was on screen."),
+    );
+    document.getElementById("app")?.append(card);
+    const r = this.el.getBoundingClientRect();
+    const right = r.left > innerWidth / 2;
+    card.style.bottom = `${Math.max(8, innerHeight - r.bottom)}px`;
+    card.style[right ? "right" : "left"] = `${right ? innerWidth - r.left + 10 : r.right + 10}px`;
+    this.card = card;
+    this.refreshCard();
+    name.focus();
+    const away = (e: Event) => {
+      if (!card.contains(e.target as Node) && !this.el.contains(e.target as Node)) this.closeCard();
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        this.closeCard();
+        this.el.focus();
+      }
+    };
+    document.addEventListener("pointerdown", away, true);
+    card.addEventListener("keydown", esc);
+    this.cardCleanup = () => document.removeEventListener("pointerdown", away, true);
+    this.kick();
+  }
+
+  private cardCleanup = () => {};
+  private tipIndex = Math.floor(Math.random() * TIPS.length);
+
+  private closeCard() {
+    this.card?.remove();
+    this.card = null;
+    this.cardCleanup();
+  }
+
+  private refreshCard() {
+    const c = this.card;
+    if (!c) return;
+    const set = (k: string, t: string) => {
+      const e = c.querySelector(`[data-k=${k}]`);
+      if (e) e.textContent = t;
+    };
+    const s = this.save;
+    const g = growth(s.fish);
+    set("stage", (s.gold ? "golden " : "") + STAGE_NAMES[this.pet][stageOf(s.fish)]);
+    set("mood", (this.pet === "siakap" ? MOODS[this.mood] : MOODS[this.mood].replace("Swimming", "Walking").replace("Hiding", "Hiding in the box")) + (this.night() && this.mood !== "sleep" && this.pet === "siakap" ? ", headlamp on" : ""));
+    (c.querySelector("[data-k=bar]") as HTMLElement).style.width = `${Math.round(g.progress * 100)}%`;
+    set("grow", g.left ? `${g.left} more fish to grow. Catch them in the fishing game.` : "Fully grown. Still hungry.");
+    set("fish", String(s.fish));
+    set("runs", String(this.runs));
+    set("ssh", String(this.ssh));
+    set("days", String(dayNumber() - s.since + 1));
+    set("tip", "Tip: " + TIPS[this.tipIndex]);
+    const got = { coral: s.coral, router: s.router, rock: s.gold };
+    c.querySelector("[data-k=decos]")!.replaceChildren(
+      ...DECOS.map(([k, n, how]) => h("span", { class: `kapi-deco${got[k] ? " got" : ""}`, title: got[k] ? "In the bowl" : `Unlock: ${how}` }, got[k] ? n || PET_LINES[this.pet].gold : `? ${how}`)),
+    );
+  }
+
+  // ------------------------------------------------------------ drawing
+
+  private night() {
+    const hr = new Date().getHours();
+    return hr < 5;
+  }
+
+  /** Start the animation loop (or draw one still frame when motion is off). */
+  private kick() {
+    if (!this.on) return;
+    if (!decorativeMotionAllowed()) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.frame(performance.now(), true);
+      return;
+    }
+    if (!this.raf) {
+      this.last = performance.now();
+      this.raf = requestAnimationFrame((t) => this.tick(t));
+    }
+  }
+
+  private tick(now: number) {
+    this.raf = 0;
+    if (!this.on) return;
+    if (!decorativeMotionAllowed()) return this.kick();
+    // Hidden (locked, minimised): stop; the next event or unlock restarts it.
+    if (document.hidden || !this.el.offsetParent) return;
+    this.frame(now, false);
+    this.raf = requestAnimationFrame((t) => this.tick(t));
+  }
+
+  private frame(now: number, still: boolean) {
+    const dt = Math.min(50, now - this.last) / 16.7;
+    this.last = now;
+    if (this.until && now > this.until) {
+      this.until = 0;
+      this.mood = this.watching ? "watch" : "swim";
+      this.refreshCard();
+    }
+    if (this.night() && !this.lampSaid && this.mood !== "sleep") {
+      this.lampSaid = true;
+      this.say(PET_LINES[this.pet].late);
+    }
+    const W = 48,
+      H = 52;
+    const px = STAGES[stageOf(this.save.fish)].px;
+    const land = this.pet !== "siakap";
+    const fw = (land ? SPRITE_W : FISH[0].length) * px;
+    // Cat and dog stand on the floor: y is how far above it they are (negative = up).
+    if (land && !still) {
+      const speed = this.hide ? 0 : SPEED[this.mood] * 0.8;
+      if (this.hide) this.x += (W - fw - 3 - this.x) * 0.12 * dt;
+      this.x += this.dir * speed * dt;
+      if (this.x < 1) [this.x, this.dir] = [1, 1];
+      if (this.x > W - fw - 1) [this.x, this.dir] = [W - fw - 1, -1];
+      if (this.y > 0) this.y = 0;
+      this.vy += 0.12 * dt;
+      this.y += this.vy * dt;
+      if (this.y >= 0) [this.y, this.vy] = [0, 0];
+    } else if (land) {
+      this.x = Math.min(this.x, W - fw - 1);
+      this.y = 0;
+    } else if (!still) {
+      let speed = SPEED[this.mood];
+      if (this.hide) {
+        this.x += (W - fw - 3 - this.x) * 0.12 * dt;
+        this.dir = 1;
+        speed = 0;
+      }
+      this.x += this.dir * speed * dt;
+      if (this.x < 1) [this.x, this.dir] = [1, 1];
+      if (this.x > W - fw - 1) [this.x, this.dir] = [W - fw - 1, -1];
+      const target = this.mood === "sleep" || this.mood === "down" ? H - 7 - FISH.length * px : this.mood === "up" ? 9 : this.mood === "touch" ? 11 : 18;
+      this.vy += (target - this.y) * 0.015 * dt;
+      this.vy *= 0.92;
+      this.y += this.vy * dt + Math.sin(now / 900) * 0.04;
+      const rate = this.mood === "fail" ? 0.12 : this.mood === "sleep" ? 0.03 : 0.025;
+      if (Math.random() < rate * dt && this.bubbles.length < 12) this.bubbles.push({ x: this.x + (this.dir === 1 ? fw : 0), y: this.y + 3, r: Math.random() < 0.3 ? 2 : 1 });
+      for (const b of this.bubbles) {
+        b.y -= 0.3 * dt;
+        b.x += Math.sin((b.y + now / 40) / 3) * 0.1;
+      }
+      this.bubbles = this.bubbles.filter((b) => b.y > 0);
+    } else {
+      this.bubbles = [];
+      this.x = Math.min(this.x, W - fw - 1);
+      this.vy = 0;
+      this.y = this.mood === "sleep" || this.mood === "down" ? H - 7 - FISH.length * px : 18;
+    }
+    this.draw(this.canvas, W, H, px, now, still, false);
+    const cv = this.card?.querySelector("canvas");
+    if (cv) this.draw(cv, 262, 120, px * 2.6, now, still, true);
+  }
+
+  private draw(cv: HTMLCanvasElement, W: number, H: number, px: number, now: number, still: boolean, big: boolean) {
+    const dpr = Math.max(1, devicePixelRatio || 1);
+    if (cv.width !== Math.round(W * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    const g = cv.getContext("2d")!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.imageSmoothingEnabled = false;
+    if (this.pet !== "siakap") return this.drawRoom(g, W, H, px, now, still, big);
+    const s = this.save;
+    const night = this.night();
+    const water = g.createLinearGradient(0, 0, 0, H);
+    water.addColorStop(0, night ? "#0b1018" : "#1a2533");
+    water.addColorStop(1, night ? "#06090e" : "#101720");
+    g.fillStyle = water;
+    g.fillRect(0, 0, W, H);
+    const u = big ? 2 : 1;
+    // sand
+    g.fillStyle = night ? "#2a2418" : "#4a4030";
+    g.fillRect(0, H - 4 * u, W, 4 * u);
+    g.fillStyle = night ? "#3a3222" : "#6b5d44";
+    for (let i = 0; i < W; i += 3 * u) g.fillRect(i, H - 4 * u, u, u);
+    if (s.coral) {
+      const ox = big ? 10 : 0;
+      g.fillStyle = "#c8645a";
+      for (const [cx, hh] of [[2, 6], [3, 9], [4, 5], [5, 8]]) g.fillRect(cx * u + ox, H - (4 + hh) * u, u, hh * u);
+      g.fillRect(2 * u + ox, H - 8 * u, 4 * u, u);
+    }
+    if (s.router) {
+      const rx = W - 14 * u;
+      g.fillStyle = "#2b3442";
+      g.fillRect(rx, H - 7 * u, 9 * u, 3 * u);
+      g.fillRect(rx + 7 * u, H - 11 * u, u, 4 * u);
+      g.fillStyle = "#6cc07a";
+      g.fillRect(rx + u, H - 6 * u, u, u);
+      g.fillStyle = "#5aa9e6";
+      g.fillRect(rx + 3 * u, H - 6 * u, u, u);
+    }
+    // The rock is always there (Kapi hides behind it); key-shaped once unlocked.
+    const rockX = W - 9 * u;
+    const rock = (front: boolean) => {
+      g.fillStyle = "#3b4350";
+      if (front) {
+        g.fillRect(rockX - 6 * u, H - 15 * u, 14 * u, 11 * u);
+        g.fillStyle = "#4a5361";
+        g.fillRect(rockX - 5 * u, H - 15 * u, 12 * u, u);
+      } else if (s.gold) {
+        g.fillRect(rockX - 4 * u, H - 9 * u, 5 * u, 5 * u);
+        g.fillRect(rockX, H - 7 * u, 7 * u, 2 * u);
+        g.fillRect(rockX + 5 * u, H - 7 * u, u, 3 * u);
+        g.fillStyle = "#2a3039";
+        g.fillRect(rockX - 3 * u, H - 8 * u, 2 * u, 2 * u);
+      } else {
+        g.fillRect(rockX - 3 * u, H - 9 * u, 8 * u, 5 * u);
+        g.fillRect(rockX - u, H - 11 * u, 5 * u, 2 * u);
+      }
+    };
+    rock(false);
+    const fw = FISH[0].length * px;
+    const x = big ? (this.x / Math.max(1, 47 - fw / 2.6)) * (W - fw - 8) + 4 : this.x;
+    const y = big ? this.y * 2.3 : this.y;
+    const sleep = this.mood === "sleep";
+    const wag = still || sleep ? 0 : Math.round(Math.sin(now / (this.mood === "watch" ? 520 : 160)));
+    const tilt = TILT[this.mood] ?? 0;
+    paint(g, x, y, px, this.dir, { gold: s.gold, sleep, wag, tilt, lamp: night && !sleep, squint: this.mood === "careful" });
+    if (this.hide) rock(true);
+    g.fillStyle = "rgba(200,225,255,.55)";
+    for (const b of this.bubbles) g.fillRect(big ? (b.x / 48) * W : b.x, big ? (b.y / 52) * H : b.y, (b.r + 1) * u * 0.5, (b.r + 1) * u * 0.5);
+    if (sleep) {
+      g.fillStyle = "rgba(216,222,233,.7)";
+      g.font = `${big ? 18 : 8}px monospace`;
+      g.fillText("z".repeat((still ? 2 : Math.floor(now / 700) % 3) + 1), x + fw * (this.dir === 1 ? 0.75 : 0.05), y - 1);
+    }
+    // The Key button sits above the bowl: point up at it.
+    if (this.mood === "touch" && !big) {
+      const ax = W / 2,
+        ay = 3 + (still ? 0 : Math.round(Math.sin(now / 200)));
+      g.fillStyle = "#e5a83b";
+      g.fillRect(ax - 0.5, ay, 1.5, 5);
+      g.fillRect(ax - 2, ay + 1.5, 4.5, 1);
+      g.fillRect(ax - 1.5, ay + 0.5, 3.5, 1);
+    }
+  }
+
+  /** The cat's and dog's room: a window, a floor and the box they hide in. */
+  private drawRoom(g: CanvasRenderingContext2D, W: number, H: number, px: number, now: number, still: boolean, big: boolean) {
+    const s = this.save;
+    const night = this.night();
+    const u = big ? 2.6 : 1; // the card shows the room at the pet's scale
+    const floorY = H - 7 * u;
+    g.fillStyle = night ? "#10151d" : "#1a2230";
+    g.fillRect(0, 0, W, H);
+    const wx = W - 18 * u,
+      wy = 7 * u;
+    g.fillStyle = "#253041";
+    g.fillRect(wx, wy, 12 * u, 10 * u);
+    g.fillStyle = night ? "#070b12" : "#0e1520";
+    for (const [a, b, c, d] of [[1, 1, 4, 3], [6, 1, 5, 3], [1, 5, 4, 4], [6, 5, 5, 4]]) g.fillRect(wx + a * u, wy + b * u, c * u, d * u);
+    if (night) {
+      g.fillStyle = "#e8e2c8";
+      g.fillRect(wx + 8 * u, wy + 2 * u, 2 * u, u);
+      g.fillRect(wx + 9 * u, wy + u, u, u);
+    }
+    g.fillStyle = night ? "#2a221b" : "#3a2f25";
+    g.fillRect(0, floorY, W, H - floorY);
+    g.fillStyle = night ? "#342a21" : "#4a3c2e";
+    for (let i = 3 * u; i < W; i += 8 * u) g.fillRect(i, floorY, u, H - floorY);
+    if (s.coral) {
+      // a potted plant
+      const ox = big ? 10 : 1;
+      g.fillStyle = "#8a5a3c";
+      g.fillRect(ox + u, floorY - 4 * u, 4 * u, 4 * u);
+      g.fillStyle = "#5aa86a";
+      g.fillRect(ox + 2 * u, floorY - 9 * u, u, 5 * u);
+      g.fillRect(ox, floorY - 8 * u, 2 * u, u);
+      g.fillRect(ox + 3 * u, floorY - 7 * u, 2 * u, u);
+    }
+    const bx = W - 18 * u,
+      by = floorY - 13 * u;
+    const box = () => {
+      g.fillStyle = "#a07a4a";
+      g.fillRect(bx, by, 17 * u, 13 * u);
+      g.fillStyle = "#86643a";
+      g.fillRect(bx, by, 17 * u, 2 * u);
+      g.fillRect(bx + 8 * u, by + 2 * u, u, 11 * u);
+    };
+    box();
+    if (s.router) {
+      // on top of the box
+      const rx = bx + 4 * u;
+      g.fillStyle = "#2b3442";
+      g.fillRect(rx, by - 3 * u, 9 * u, 3 * u);
+      g.fillRect(rx + 7 * u, by - 7 * u, u, 4 * u);
+      g.fillStyle = "#6cc07a";
+      g.fillRect(rx + u, by - 2 * u, u, u);
+      g.fillStyle = "#5aa9e6";
+      g.fillRect(rx + 3 * u, by - 2 * u, u, u);
+    }
+    const sprite = this.pet === "cat" ? CAT : DOG;
+    const colours = { ...(this.pet === "cat" ? CAT_COLOURS : DOG_COLOURS), ...(s.gold ? GOLD_FUR : {}) };
+    const fw = SPRITE_W * px;
+    const x = big ? (this.x / Math.max(1, 47 - fw / 2.6)) * (W - fw - 8) + 4 : this.x;
+    const y = floorY - SPRITE_H * px + this.y * (big ? 2.3 : 1);
+    const pose = POSE[this.mood] ?? "walk";
+    const shut = this.mood === "fail" || this.mood === "down" || this.mood === "careful";
+    const moving = !still && pose === "walk" && SPEED[this.mood] > 0 && !this.hide;
+    const step = moving ? Math.floor(now / 180) % 2 : 0;
+    const wag = !still && this.pet === "dog" && this.mood !== "sleep" ? Math.round(Math.sin(now / 120)) : 0;
+    sprite[pose].forEach((row, ry) => {
+      for (let rx = 0; rx < SPRITE_W; rx++) {
+        let k = row[rx];
+        if (k === ".") continue;
+        if (shut && k === "E") k = "O";
+        const sx = this.dir === 1 ? rx : SPRITE_W - 1 - rx;
+        const dx = ry >= 11 && pose === "walk" ? step * (rx < 9 ? 1 : -1) * 0.5 : 0;
+        const dy = rx <= 3 && ry <= 7 && pose === "walk" ? wag * 0.5 : 0;
+        g.fillStyle = colours[k];
+        g.fillRect(x + (sx + dx) * px, y + (ry + dy) * px, px, px);
+      }
+    });
+    if (this.mood === "eat") {
+      const ex = this.dir === 1 ? x + fw : x - 7 * u;
+      g.fillStyle = "#5aa9e6";
+      g.fillRect(ex, floorY - 2 * u, 7 * u, 2 * u);
+      g.fillStyle = "#b9c6d2";
+      g.fillRect(ex + u, floorY - 4 * u, 5 * u, 2 * u);
+    }
+    if (this.hide) box();
+    if (this.mood === "sleep") {
+      g.fillStyle = "rgba(216,222,233,.7)";
+      g.font = `${big ? 18 : 8}px monospace`;
+      g.fillText("z".repeat((still ? 2 : Math.floor(now / 700) % 3) + 1), x + fw * (this.dir === 1 ? 0.6 : 0.1), y + 4 * px);
+    }
+    if (this.mood === "touch" && !big) {
+      const ax = W / 2,
+        ay = 3 + (still ? 0 : Math.round(Math.sin(now / 200)));
+      g.fillStyle = "#e5a83b";
+      g.fillRect(ax - 0.5, ay, 1.5, 5);
+      g.fillRect(ax - 2, ay + 1.5, 4.5, 1);
+      g.fillRect(ax - 1.5, ay + 0.5, 3.5, 1);
+    }
+  }
+}
+
+const POSE: Partial<Record<Mood, Pose>> = { sleep: "curl", watch: "sit", careful: "sit", fail: "sit", down: "sit", touch: "sit", alarm: "sit" };
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

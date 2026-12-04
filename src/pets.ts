@@ -1,0 +1,103 @@
+// Kapi can also be a cat or a dog. 18×13 sprites facing right; three poses each.
+// O outline, F fur, D darker fur, L light, E eye, N nose, P pink, W white, C collar, T tag.
+export type Pose = "walk" | "sit" | "curl";
+export type Sprite = Record<Pose, readonly string[]>;
+
+export const CAT: Sprite = {
+  walk: [
+    "..........OO...OO.",
+    ".........OPFOOOFPO",
+    ".........OFFFFFFFO",
+    ".........OFEFFFEFO",
+    ".O.......OFFFNFFFO",
+    "OFO......OWFFFFFWO",
+    "OFO..OOOOOOFFFFOO.",
+    ".OFOOFFFDFFDFFFFO.",
+    "..OFFFFDFFDFFFFFO.",
+    "...OFFFFFFFFFFFO..",
+    "...OFLLLLLLLLLFO..",
+    "....OFOOFO.OFOOFO.",
+    "....OOOOOO.OOOOOO.",
+  ],
+  sit: [
+    "..........OO...OO.",
+    ".........OPFOOOFPO",
+    ".........OFFFFFFFO",
+    ".........OFEFFFEFO",
+    ".........OFFFNFFFO",
+    ".........OWFFFFFWO",
+    "..........OOFFFOO.",
+    "........OOFFFFFFO.",
+    "......OOFDFFFLLFO.",
+    ".....OFFFDFFLLLFO.",
+    "..OOOFFFFFFFLLLFO.",
+    ".OFFFOFFFFFFOFOFO.",
+    "..OOOOOOOOOOOOOOO.",
+  ],
+  curl: [
+    "..................",
+    "..................",
+    "..................",
+    "..........OO...OO.",
+    ".........OPFOOOFPO",
+    ".........OFFFFFFFO",
+    ".........OFOFFFOFO",
+    "....OOOOOOFFFNFFFO",
+    "...OFFDFFDOWFFFFWO",
+    "..OFFFDFFDFOOFFFOO",
+    "..OFFFFFFFFFFFFFO.",
+    "..OFOOOOOOOOOFFFO.",
+    "...OFFFFFFFFFOOO..",
+  ],
+};
+
+export const DOG: Sprite = {
+  walk: [
+    ".........OOOOOO...",
+    "........OFFFFFFO..",
+    ".......ODFFFFFFFO.",
+    ".......ODFEFFEFFFO",
+    ".O.....ODFFFFFFLNO",
+    "OFO....ODDFFFFLLO.",
+    "OFO..OOOOCCTCCOO..",
+    ".OFOOFFFFFFFFFFO..",
+    "..OFFFFFFFFFFFFO..",
+    "...OFFFFFFFFFFFO..",
+    "...OFLLLLLLLLLFO..",
+    "....OFOOFO.OFOOFO.",
+    "....OOOOOO.OOOOOO.",
+  ],
+  sit: [
+    ".........OOOOOO...",
+    "........OFFFFFFO..",
+    ".......ODFFFFFFFO.",
+    ".......ODFEFFEFFFO",
+    ".......ODFFFFFFLNO",
+    ".......ODDFFFFLLO.",
+    ".........OCCTCCO..",
+    "........OFFFFLLO..",
+    "......OOFFFFLLLO..",
+    ".....OFFFFFFLLLO..",
+    "..OOOFFFFFFFLLLO..",
+    ".OFFFOFFFFFOFOFO..",
+    "..OOOOOOOOOOOOOO..",
+  ],
+  curl: [
+    "..................",
+    "..................",
+    "..................",
+    ".........OOOOOO...",
+    "........OFFFFFFO..",
+    ".......ODFFFFFFFO.",
+    ".......ODFOFFOFFFO",
+    "....OOOODFFFFFFLNO",
+    "...OFFFODDFFFFLLO.",
+    "..OFFFFFOOCCTCCO..",
+    "..OFFFFFFFFFFFFO..",
+    "..OFOOOOOOOOOFFO..",
+    "...OFFFFFFFFFOO...",
+  ],
+};
+
+export const CAT_COLOURS: Record<string, string> = { O: "#1d222b", F: "#e0a15a", D: "#b8743a", L: "#f4dcb8", E: "#2b3a1f", N: "#e8828f", P: "#e8828f", W: "#f6efe4" };
+export const DOG_COLOURS: Record<string, string> = { O: "#1d222b", F: "#c9a27a", D: "#7a5536", L: "#efe2cf", E: "#1b1b1b", N: "#1b1b1b", C: "#d0453f", T: "#f2c94c" };

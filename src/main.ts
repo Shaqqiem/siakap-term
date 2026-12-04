@@ -20,6 +20,7 @@ import { applyWallpaper } from "./wallpaper";
 import { accentOf, applyIcon, applySkin, drawIcon, setGlass } from "./skin";
 import { configure as configureSound, play } from "./sound";
 import { Screensaver, fishIcon, swimBy } from "./screensaver";
+import { Companion, kapi } from "./companion";
 import { preloadLook, showSplash } from "./splash";
 import { MacroRunner } from "./runner";
 import { SettingsPanel } from "./settings";
@@ -107,6 +108,8 @@ tabs.onSaveAsSession = (p, linked) => void sidebar.saveAsSession(p, linked);
 let currentPanel: PanelName = "sessions";
 let collapsed = false;
 const screensaver = new Screensaver();
+const companion = new Companion();
+$("btn-lock").before(companion.el);
 tabs.broadcastAvailable = () => !runner.busy && !screensaver.running && !isModalOpen() && $("lock").classList.contains("hidden") && !$("app").classList.contains("hidden") && document.visibilityState === "visible";
 const sftp = new SftpPanel(tabs, () => !collapsed && currentPanel === "sftp" && !$("app").classList.contains("hidden"));
 const settingsPanel = new SettingsPanel((s) => applySettings(s), (kind) => void startTour(kind, kind === "whatsNew" ? previousMinor() : undefined));
@@ -202,6 +205,7 @@ function applySettings(s: Settings) {
   drawSiakapButton();
   configureSound({ ui: s.soundUi !== false, chime: s.soundChime !== false, volume: s.soundVolume ?? 40 });
   screensaver.configure(s.screensaverMinutes ?? 0, s);
+  companion.configure(s.companion !== false, !!s.companionQuiet, s.companionPet ?? "siakap");
   // Needed before the vault is unlocked, so kept on this PC (not secret).
   try {
     localStorage.setItem("siakap.splash", s.splash === false ? "0" : "1");
@@ -942,6 +946,7 @@ async function onUnlocked() {
   $("app").classList.remove("hidden");
   try {
     applySettings(await api.settingsGet());
+    kapi({ e: "unlock" });
     await sidebar.reload();
     renderWelcome();
     if (currentPanel === "sftp") sftp.shown();

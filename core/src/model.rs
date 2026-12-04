@@ -603,6 +603,13 @@ pub struct Settings {
     pub tabs_position: String,
     /// Rail and side panel: "left" or "right".
     pub side_panel: String,
+    // ---- companion (0.14)
+    /// Kapi, the pixel siakap in a bowl on the rail.
+    pub companion: bool,
+    /// Kapi still moves but only speaks for a changed host key or a key touch.
+    pub companion_quiet: bool,
+    /// "siakap", "cat" or "dog".
+    pub companion_pet: String,
 }
 
 impl Default for Settings {
@@ -717,6 +724,9 @@ impl Default for Settings {
             settings_menu: "left".into(),
             tabs_position: "top".into(),
             side_panel: "left".into(),
+            companion: true,
+            companion_quiet: false,
+            companion_pet: "siakap".into(),
         }
     }
 }
@@ -809,6 +819,7 @@ impl Settings {
         pick(&mut self.settings_menu, &["left", "top"], "left");
         pick(&mut self.tabs_position, &["top", "bottom", "left", "right"], "top");
         pick(&mut self.side_panel, &["left", "right"], "left");
+        pick(&mut self.companion_pet, &["siakap", "cat", "dog"], "siakap");
         pick(&mut self.ui_style, &["standard", "glass", "material", "fluent", "dot", "retro", "minimal"], "standard");
         pick(&mut self.animations, &["fluid", "bouncy", "slide", "subtle", "off"], "fluid");
         pick(&mut self.wallpaper, &["style", "color", "image", "desktop"], "style");
@@ -1254,6 +1265,8 @@ mod tests {
         assert_eq!(Settings { startup_panes: 4, ..Default::default() }.sanitized().startup_panes, 4);
         let l = Settings { tabs_position: "diagonal".into(), side_panel: "top".into(), settings_menu: "right".into(), ..Default::default() }.sanitized();
         assert_eq!((l.tabs_position.as_str(), l.side_panel.as_str(), l.settings_menu.as_str()), ("top", "left", "left"));
+        let p = Settings { companion_pet: "dragon".into(), ..Default::default() }.sanitized();
+        assert_eq!(p.companion_pet, "siakap");
         let mut kb = BTreeMap::new();
         kb.insert("newTab".to_string(), "Alt+T".to_string());
         kb.insert("zoomIn".to_string(), String::new());

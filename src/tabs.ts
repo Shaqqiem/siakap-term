@@ -6,6 +6,7 @@ import { ConnectionScope, cycleIndex, PromptWaits } from "./workflow";
 // Tabs, each holding a binary split tree of terminal panes.
 import { actionFor } from "./keys";
 import { icon, type IconName } from "./icons";
+import { kapi } from "./companion";
 import { record } from "./diag";
 import { loader } from "./loader";
 import { Terminal, type FontWeight, type ITheme } from "@xterm/xterm";
@@ -342,6 +343,7 @@ export class TabManager {
     pane.cmd = new TabCommandStatus((state) => {
       // Chime when work finishes (long enough to have been waited for).
       if (state === "running") pane.cmdStart = Date.now();
+      if (pane.tab === this.active && (state === "running" || state === "success" || state === "error")) kapi({ e: state === "running" ? "running" : state === "success" ? "ok" : "fail" });
       if ((state === "success" || state === "error") && pane.cmdStart) {
         const secs = (Date.now() - pane.cmdStart) / 1000;
         pane.cmdStart = undefined;
@@ -734,7 +736,8 @@ export class TabManager {
   /** "Touch your security key" over the pane while a FIDO key waits. */
   touchNotice(pane: Pane, server: string | null) {
     pane.el.querySelector(".touch-notice")?.remove();
-    if (!server || pane.disposed || this.settings?.keyNotices === false) return;
+    if (!server || pane.disposed || this.settings?.keyNotices === false) return kapi({ e: "touchDone" });
+    kapi({ e: "touch" });
     pane.el.append(
       h(
         "div",
@@ -976,6 +979,7 @@ export class TabManager {
         this.touchNotice(pane, null);
         record("info", `Terminal ${pane.uid} (${pane.kind}) ended${m.code !== null ? ` with code ${m.code}` : " (connection dropped)"}`);
         pane.cmd?.closed();
+        if (pane.kind === "ssh" && m.code === null) kapi({ e: "drop" });
         pane.term.write(`\r\n\x1b[2m[${pane.kind === "ssh" ? "connection closed" : pane.kind === "serial" ? "port closed" : "process exited"}${m.code !== null ? ` with code ${m.code}` : ""}. Press R to reconnect or Enter to close.]\x1b[0m\r\n`);
         this.renderTabs();
         this.closeListeners.forEach((l) => l(pane));
@@ -1133,6 +1137,7 @@ export class TabManager {
 
   /** The loud warning shown when a server's key changed. */
   keyChanged(message: string, known: string, fp: string, keyType: string): Promise<void> {
+    kapi({ e: "changed" });
     return modal<void>(
       "Host key changed: possible man-in-the-middle attack",
       (close) => ({
@@ -1146,10 +1151,11 @@ export class TabManager {
         actions: [h("button", { class: "danger", onclick: () => close() }, "Close")],
       }),
       { danger: true },
-    );
+    ).finally(() => kapi({ e: "changedDone" }));
   }
 
   askTrust(host: string, port: number, keyType: string, fp: string): Promise<boolean> {
+    kapi({ e: "newkey" });
     return modal<boolean>(
       "First connection to this server",
       (close) => ({
@@ -1163,7 +1169,10 @@ export class TabManager {
         actions: [h("button", { onclick: () => close(false) }, "Cancel"), h("button", { class: "primary", onclick: () => close(true) }, "Trust and connect")],
       }),
       { dismissValue: false },
-    );
+    ).then((trusted) => {
+      kapi({ e: "newkeyDone", trusted });
+      return trusted;
+    });
   }
 
   private acceptOpen(pane: Pane, attempt: number, id: number) {
@@ -1191,6 +1200,7 @@ export class TabManager {
     }
     this.autoLog(pane);
     this.connectedListeners.forEach((l) => l(pane));
+    if (pane.kind === "ssh") kapi({ e: "connect" });
     this.onConnected(pane);
   }
 

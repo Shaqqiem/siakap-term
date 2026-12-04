@@ -6,6 +6,13 @@ from this file.
 
 ## [Unreleased]
 
+### Added
+- **Kapi, the companion.** A pixel pet above Lock: a siakap in a bowl, or a cat or a dog in a little room. It cheers when a long command finishes, worries
+  when one fails, follows your connections, hides when a server's key has changed, and grows as you catch fish in
+  the fishing game. Click the bowl to see it up close and give it a name. Kapi only learns that something happened
+  (a command finished, a connection dropped), never what was on screen, and it is never shown on the lock screen.
+  Pick the pet, switch it off or make it quiet in *Settings → Appearance → Sound and effects*.
+
 ### Changed
 - **Tab icons instead of text badges.** Each tab shows an icon for its type: SSH, serial, PowerShell, Command Prompt,
   WSL or another terminal. Hover the icon for its name. The SSH label in the connection bar is an icon too.

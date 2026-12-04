@@ -19,7 +19,7 @@ export const FISH = [
   ".........F....F.......",
 ];
 
-const COLOURS: Record<string, string> = {
+export const COLOURS: Record<string, string> = {
   B: "#4f6274",
   S: "#b9c6d2",
   L: "#e6ecf1",

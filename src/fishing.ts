@@ -3,6 +3,7 @@
 // Hold to cast (longer = further), move the hook with the mouse or ↑ ↓,
 // strike when a fish bites ("!"), then hold to reel in: ease off when the
 // line gets tight or it snaps. Runs only while its tab is in front.
+import { kapi } from "./companion";
 import { FISH_SPECS, fightStep, pickKind, points, rollWeight, type Fight, type FishKind } from "./fishlogic";
 import { FISH, GOLD, paintFish } from "./screensaver";
 import { play } from "./sound";
@@ -297,6 +298,7 @@ export function buildFishing(accent: () => string): HTMLElement {
             if (score > best.score) best = { ...best, score };
             saveBest(best);
             showScore();
+            kapi({ e: "catch", kind: hooked.kind });
             finish(hooked.kind === "golden" ? `★ A golden siakap! ${hooked.kg} kg, ${pts} points!` : `Caught: ${line}`, "ok");
           } else if (res === "snapped") finish("Snap! The line was too tight.", "fail");
           else if (res === "escaped") finish("It took all your line and got away.", "fail");

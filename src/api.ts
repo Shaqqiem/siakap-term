@@ -157,6 +157,9 @@ export interface Settings {
   settingsMenu: "left" | "top";
   tabsPosition: "top" | "bottom" | "left" | "right";
   sidePanel: "left" | "right";
+  companion: boolean;
+  companionQuiet: boolean;
+  companionPet: "siakap" | "cat" | "dog";
   tabWidth: "compact" | "normal" | "wide";
   uiStyle: UiStyle;
   animations: AnimStyle;
