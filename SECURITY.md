@@ -74,9 +74,14 @@ algorithm. To accept a legitimately changed key, remove the old entry under Sett
 **The web view.** The content security policy only allows the app's own bundled files:
 
 ```text
-default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
-connect-src ipc: http://ipc.localhost
+default-src 'self'; script-src 'self' siakapplugin: http://siakapplugin.localhost; style-src 'self' 'unsafe-inline';
+img-src 'self' data:; connect-src ipc: http://ipc.localhost
 ```
+
+`siakapplugin:` is the app's own protocol for in-house scripts that the maintainers add. It serves nothing unless
+they were turned on with the maintainer password (checked by the backend, the same slow Argon2id as the vault),
+and only while the vault is unlocked. These scripts run with the app's full access, so they are only for code you wrote
+yourself. Holding Shift while unlocking starts without them.
 
 Text from the vault is always inserted with `textContent`, never as HTML. The web view can't navigate away from the
 app's own pages (enforced by the backend), and it can't open new windows. Links that a program or server prints into

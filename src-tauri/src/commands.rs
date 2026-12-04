@@ -2244,3 +2244,86 @@ pub async fn security_key_action(
     });
     r
 }
+
+// ---------------------------------------------------------------- plugins
+// In-house plugins: scripts the admin pastes in, run in the app with full
+// access. Off until the admin password is given; the web view loads each one
+// from the siakapplugin: protocol (lib.rs), which serves nothing while off.
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginList {
+    on: bool,
+    plugins: Vec<siakap_core::model::Plugin>,
+}
+
+#[tauri::command]
+pub fn plugins_list(st: State<'_, AppState>) -> Res<PluginList> {
+    let v = st.vault();
+    let d = v.data()?;
+    Ok(PluginList { on: d.plugins_on, plugins: if d.plugins_on { d.plugins.clone() } else { Vec::new() } })
+}
+
+/// Turn plugins on (needs the admin password) or off (always allowed).
+#[tauri::command]
+pub async fn plugins_set_on(st: State<'_, AppState>, on: bool, password: Option<String>) -> Res<()> {
+    if on {
+        let pw = password.unwrap_or_default();
+        // Debug builds only: the end-to-end tests can't know the admin password.
+        let test = cfg!(debug_assertions) && std::env::var_os("SIAKAP_TEST_PLUGINS").is_some() && pw == "test-admin";
+        let ok = test || tauri::async_runtime::spawn_blocking(move || siakap_core::admin::check(&pw)).await.unwrap_or(false);
+        if !ok {
+            return Err(CoreError::invalid("Wrong admin password. Plugins stay off."));
+        }
+    }
+    st.vault().update(|d| {
+        d.plugins_on = on;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn plugin_save(st: State<'_, AppState>, plugin: siakap_core::model::Plugin) -> Res<String> {
+    use siakap_core::model::{MAX_PLUGINS, MAX_PLUGIN_CODE};
+    let name = validate_name(&plugin.name)?;
+    if plugin.code.len() > MAX_PLUGIN_CODE {
+        return Err(CoreError::invalid("A plugin can be at most 512 KB."));
+    }
+    st.vault().update(|d| {
+        if !d.plugins_on {
+            return Err(CoreError::invalid("Plugins are off. Turn them on with the admin password first."));
+        }
+        if let Some(p) = d.plugins.iter_mut().find(|p| !plugin.id.is_empty() && p.id == plugin.id) {
+            p.name = name;
+            p.code = plugin.code;
+            p.enabled = plugin.enabled;
+            return Ok(p.id.clone());
+        }
+        if d.plugins.len() >= MAX_PLUGINS {
+            return Err(CoreError::invalid("At most 64 plugins can be saved."));
+        }
+        let id = new_id();
+        d.plugins.push(siakap_core::model::Plugin { id: id.clone(), name, code: plugin.code, enabled: plugin.enabled });
+        Ok(id)
+    })
+}
+
+#[tauri::command]
+pub fn plugin_delete(st: State<'_, AppState>, id: String) -> Res<()> {
+    st.vault().update(|d| {
+        d.plugins.retain(|p| p.id != id);
+        Ok(())
+    })
+}
+
+/// The code the siakapplugin: protocol serves for `/<id>.js`: only while the
+/// vault is unlocked, plugins are on and that plugin is enabled.
+pub fn plugin_code(st: &AppState, path: &str) -> Option<String> {
+    let id = path.trim_start_matches('/').strip_suffix(".js")?;
+    let v = st.vault();
+    let d = v.data().ok()?;
+    if !d.plugins_on {
+        return None;
+    }
+    d.plugins.iter().find(|p| p.id == id && p.enabled).map(|p| p.code.clone())
+}

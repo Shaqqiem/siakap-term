@@ -137,6 +137,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(nav_guard())
+        // In-house plugins (see commands::plugin_code). CORS only so the app's own
+        // window sees a plugin's real error messages (cross-origin errors are hidden).
+        .register_uri_scheme_protocol("siakapplugin", |ctx, req| {
+            use tauri::Manager;
+            let st = ctx.app_handle().state::<state::AppState>();
+            let r = tauri::http::Response::builder().header("Cache-Control", "no-store").header("Access-Control-Allow-Origin", "*");
+            match commands::plugin_code(&st, req.uri().path()) {
+                Some(code) => r.header("Content-Type", "text/javascript; charset=utf-8").body(code.into_bytes()),
+                None => r.status(404).body(Vec::new()),
+            }
+            .unwrap_or_default()
+        })
         .on_window_event(|window, event| {
             // Files dropped onto the window are chosen by the user in the OS, so
             // they may be uploaded: grant them here, outside the web view's reach.
@@ -317,6 +329,10 @@ pub fn run() {
             commands::clipboard_write,
             commands::security_key_state,
             commands::security_key_action,
+            commands::plugins_list,
+            commands::plugins_set_on,
+            commands::plugin_save,
+            commands::plugin_delete,
             commands::security_key_wsl_check,
             commands::security_key_available,
             commands::security_key_presence,

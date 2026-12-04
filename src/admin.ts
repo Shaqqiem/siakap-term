@@ -17,6 +17,7 @@ import { alertDialog, confirmDialog, h, promptDialog, toast } from "./ui";
 import { resolveApp, resolveTerm } from "./wallpaper";
 import { STARTUP_IDS, UPDATE_ANIMATIONS, animById } from "./anim/index";
 import { previewAnimation } from "./anim/overlay";
+import { isLoaded, pluginApi, type Plugin } from "./plugins";
 
 export interface AdminContext {
   version: string;
@@ -42,6 +43,109 @@ export interface AdminContext {
   wakeToast: (title: string, check: WslCheck) => void;
   chooseKey: (devices: KeyDevice[], wsl: WslCheck | null) => Promise<void>;
   fishing: () => void;
+  /** Load newly enabled plugins now. */
+  loadPlugins: () => Promise<void>;
+}
+
+const PLUGIN_TEMPLATE = `// Runs in the app with full access. window.siakap has the helpers:
+//   siakap.addButton({ label, icon, title, before: "btn-security-key", onClick })
+//   siakap.on("ready" | "unlock" | "connect" | "drop" | "ok" | "fail" | "touch" | "*", fn)
+//   siakap.api.*  siakap.invoke(cmd, args)  siakap.tabs  siakap.sidebar  siakap.toast(text)
+siakap.addButton({ label: "Hello", icon: "play", before: "btn-security-key", onClick: () => siakap.toast("Hello from a plugin") });
+`;
+
+/** The plugin manager: turn plugins on (admin password), add, edit, switch off, delete. */
+function pluginsSection(ctx: AdminContext): HTMLElement {
+  const box = h("section", { class: "set-section admin-group admin-plugins" });
+  const draw = async () => {
+    const { on, plugins } = await pluginApi.list();
+    const head = h("h2", {}, "Plugins");
+    if (!on) {
+      const turnOn = h("button", { class: "primary", type: "button" }, "Turn plugins on...");
+      turnOn.addEventListener("click", async () => {
+        const pw = await promptDialog("Turn plugins on", "Admin password", { password: true, okLabel: "Turn on", hint: "Plugins run with full access to Siakap, your sessions and the vault while it is unlocked. Only add code you or your team wrote." });
+        if (pw === null) return;
+        try {
+          await pluginApi.setOn(true, pw);
+          await draw();
+        } catch (e) {
+          toast(messageOf(e), "error");
+        }
+      });
+      box.replaceChildren(head, h("p", { class: "muted small set-block" }, "Off. In-house scripts that add buttons and behaviour, like userscripts."), h("div", { class: "admin-buttons" }, turnOn));
+      return;
+    }
+    const edit = async (p: Plugin | null) => {
+      const r = await pluginEditor(p);
+      if (!r) return;
+      try {
+        await pluginApi.save(r);
+        await ctx.loadPlugins();
+        if (p && isLoaded(p.id)) toast("Saved. Restart Siakap to run the changed code.", "info", 6000);
+        await draw();
+      } catch (e) {
+        toast(messageOf(e), "error");
+      }
+    };
+    const rows = plugins.map((p) => {
+      const sw = h("input", { type: "checkbox", checked: p.enabled, "aria-label": `Run ${p.name}` }) as HTMLInputElement;
+      sw.addEventListener("change", async () => {
+        await pluginApi.save({ ...p, enabled: sw.checked }).catch((e) => toast(messageOf(e), "error"));
+        if (sw.checked) await ctx.loadPlugins();
+        else if (isLoaded(p.id)) toast(`"${p.name}" stops after Siakap restarts.`, "info");
+        await draw();
+      });
+      const del = h("button", { type: "button", class: "danger" }, "Delete");
+      del.addEventListener("click", async () => {
+        if (!(await confirmDialog("Delete plugin?", `"${p.name}" will be removed.`, "Delete", { danger: true }))) return;
+        await pluginApi.remove(p.id).catch((e) => toast(messageOf(e), "error"));
+        await draw();
+      });
+      const ed = h("button", { type: "button" }, "Edit");
+      ed.addEventListener("click", () => void edit(p));
+      return h("div", { class: "plugin-row" }, h("label", { class: "check" }, sw, " ", p.name), h("span", { class: "small muted" }, isLoaded(p.id) ? "running" : p.enabled ? "on" : "off"), ed, del);
+    });
+    const add = h("button", { type: "button", class: "primary" }, "Add plugin...");
+    add.addEventListener("click", () => void edit(null));
+    const off = h("button", { type: "button" }, "Turn plugins off");
+    off.addEventListener("click", async () => {
+      await pluginApi.setOn(false).catch((e) => toast(messageOf(e), "error"));
+      toast("Plugins are off. Ones already running stop after Siakap restarts.", "info", 6000);
+      await draw();
+    });
+    box.replaceChildren(
+      head,
+      h("p", { class: "muted small set-block" }, "On. Plugins run when the vault is unlocked. Hold Shift while unlocking to start without them."),
+      ...rows,
+      h("div", { class: "admin-buttons" }, add, off),
+    );
+  };
+  void draw().catch((e) => box.replaceChildren(h("h2", {}, "Plugins"), h("p", { class: "error" }, messageOf(e))));
+  return box;
+}
+
+async function pluginEditor(p: Plugin | null): Promise<Plugin | null> {
+  const { modal } = await import("./ui");
+  return modal<Plugin | null>(
+    p ? `Edit ${p.name}` : "Add plugin",
+    (close) => {
+      const name = h("input", { value: p?.name ?? "", maxlength: 64, spellcheck: "false", placeholder: "Name" }) as HTMLInputElement;
+      const code = h("textarea", { rows: 18, spellcheck: "false", class: "plugin-code" }) as HTMLTextAreaElement;
+      code.value = p?.code ?? PLUGIN_TEMPLATE;
+      const enabled = h("input", { type: "checkbox", checked: p?.enabled ?? true }) as HTMLInputElement;
+      const err = h("div", { class: "error" });
+      const save = () => {
+        if (!name.value.trim()) return void (err.textContent = "Give it a name.");
+        close({ id: p?.id ?? "", name: name.value.trim(), code: code.value, enabled: enabled.checked });
+      };
+      return {
+        body: h("div", { class: "plugin-editor" }, h("label", { class: "field" }, h("span", {}, "Name"), name), h("label", { class: "field" }, h("span", {}, "Code (JavaScript)"), code), h("label", { class: "check" }, enabled, " Run it"), err),
+        actions: [h("button", { onclick: () => close(null) }, "Cancel"), h("button", { class: "primary", onclick: save }, "Save")],
+        focus: name,
+      };
+    },
+    { wide: true, dismissValue: null },
+  );
 }
 
 const STYLES: [UiStyle, string][] = [
@@ -321,6 +425,7 @@ export function buildAdmin(ctx: AdminContext): HTMLElement {
         ...UPDATE_ANIMATIONS.map((a) => btn(a.name, () => previewAnimation(a.id, { version: ver.value.trim() || ctx.version, simulateInstall: sim.checked }))),
       );
     })(),
+    pluginsSection(ctx),
     group("Games", "", btn("Fishing (Beta)", ctx.fishing)),
     group("Sounds", "", ...SOUNDS.map((n) => btn(n, () => play(n)))),
     h("section", { class: "set-section admin-group" }, h("h2", {}, "Recent events"), h("div", { class: "admin-buttons" }, btn("Refresh", showEvents)), events),

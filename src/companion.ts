@@ -35,7 +35,15 @@ export type KapiEvent =
 
 let sink: ((ev: KapiEvent) => void) | null = null;
 /** Tell Kapi something happened. Does nothing while it's switched off. */
-export const kapi = (ev: KapiEvent) => sink?.(ev);
+let tap: ((ev: KapiEvent) => void) | null = null;
+export const kapi = (ev: KapiEvent) => {
+  sink?.(ev);
+  tap?.(ev);
+};
+/** Plugins hear the same events (even with Kapi switched off). */
+export const kapiTap = (f: (ev: KapiEvent) => void) => {
+  tap = f;
+};
 
 type Mood = "swim" | "happy" | "fail" | "watch" | "careful" | "alarm" | "touch" | "macro" | "sleep" | "up" | "down" | "eat";
 const MOODS: Record<Mood, string> = {

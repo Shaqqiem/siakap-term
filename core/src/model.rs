@@ -965,7 +965,24 @@ pub struct VaultData {
     /// A GitHub access token for updates while the repository is private.
     /// Only ever sent to api.github.com; never shown to the web view.
     pub github_token: Option<String>,
+    /// In-house plugins: JavaScript run in the app with full access. Only the
+    /// admin can turn them on (`plugins_on`); never changed through settings.
+    pub plugins: Vec<Plugin>,
+    pub plugins_on: bool,
 }
+
+/// One plugin. `code` runs as a classic script in the app window.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Plugin {
+    pub id: String,
+    pub name: String,
+    pub code: String,
+    pub enabled: bool,
+}
+
+pub const MAX_PLUGINS: usize = 64;
+pub const MAX_PLUGIN_CODE: usize = 512 * 1024;
 
 impl VaultData {
     pub fn redacted_sessions(&self) -> Vec<RedactedSession> {

@@ -31,6 +31,7 @@ import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpe
 import { icon } from "./icons";
 import { workspaceColour, workspaceSessions } from "./workspace";
 import { devAddDialog, renderRailButtons } from "./devmode";
+import { loadPlugins, skipPluginsOnce } from "./plugins";
 import { APP_VERSION, FIRST_SEEN, compareVersions, markSeen, pendingTour, readSeen, runTour, stepsSince, tourRunning, type TourStep } from "./tour";
 
 // Lets CSS adapt to the platform (e.g. macOS keeps its own window buttons).
@@ -383,6 +384,7 @@ function openAdmin() {
       wakeToast,
       chooseKey: (devices, wsl) => chooseKey(devices, wsl).then(() => undefined),
       fishing: () => openFishing(),
+      loadPlugins: startPlugins,
       lock: () => void lockNow(),
       leave: () => {
         try {
@@ -968,6 +970,20 @@ async function refreshVaultStatus() {
   return st;
 }
 
+/** In-house plugins get the app's main objects as window.siakap (see plugins.ts). */
+function startPlugins() {
+  return loadPlugins({ version: APP_VERSION, tabs, sidebar, sftp, settingsPanel, openSettings, applySettings, lock: () => lockNow() }).catch((e) =>
+    toast(messageOf(e), "error"),
+  );
+}
+// Shift held while unlocking: start without plugins this time.
+$("lock-submit").addEventListener("click", (e) => {
+  if (e.shiftKey) skipPluginsOnce();
+});
+$("lock-pass").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.shiftKey) skipPluginsOnce();
+});
+
 async function onUnlocked() {
   tabs.setVaultLocked(false);
   $("lock").classList.add("hidden");
@@ -979,6 +995,7 @@ async function onUnlocked() {
     renderWelcome();
     if (currentPanel === "sftp") sftp.shown();
     void runStartup();
+    void startPlugins();
     maybeTour();
   } catch (e) {
     toast(messageOf(e), "error");
