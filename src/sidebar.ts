@@ -5,6 +5,7 @@ import { sessionMatches, sessionColor } from "./sessionorg";
 import { icon } from "./icons";
 import { api, messageOf, type Macro, type RedactedSession, type SerialConfig, type Session, type ShellInfo } from "./api";
 import { forwardEditor } from "./forwardeditor";
+import { parseQuickConnect, quickSession } from "./quickconnect";
 import { MacroPanel } from "./macropanel";
 import { DEFAULT_SERIAL, serialDialog, serialForm, serialSummary, type SerialForm } from "./serial";
 import type { MacroRunner } from "./runner";
@@ -89,11 +90,16 @@ export class Sidebar {
   renderSessions() {
     const panel = $("panel-sessions");
     const restore = rememberFocus(panel);
-    const search = h("input", { type: "search", placeholder: "Search sessions or tags", "aria-label": "Search sessions or tags", "data-focus-key": "search", value: this.sessionQuery, spellcheck: "false" });
+    const search = h("input", { type: "search", placeholder: "Search, or user@host to connect", "aria-label": "Search sessions or tags, or type user@host to connect without saving", "data-focus-key": "search", value: this.sessionQuery, spellcheck: "false" });
     const results = h("div", { class: "panel-results" });
     const status = h("p", { class: "muted small filter-status", role: "status" });
+    const quickConnect = () => {
+      const target = parseQuickConnect(this.sessionQuery);
+      if (target) void this.tabs.openSsh(quickSession(target));
+    };
     const drawResults = () => {
       const q = this.sessionQuery.toLowerCase().trim();
+      const target = parseQuickConnect(this.sessionQuery);
       const list = this.sessions
         .filter((s) => (!this.favoritesOnly || s.favorite) && sessionMatches(s, q))
         .sort((a, b) => a.name.localeCompare(b.name));
@@ -102,8 +108,11 @@ export class Sidebar {
       this.drawFolder(tree, root, !!q || this.favoritesOnly);
       // The count only means something while a filter is on.
       status.textContent = q || this.favoritesOnly ? `${list.length} of ${this.sessions.length} sessions` : "";
-      fill(results, tree,
-        !list.length && (q || this.favoritesOnly) ? h("p", { class: "muted small" }, "No matching sessions. Clear search or turn off Favorites only.") : null,
+      fill(results,
+        target ? h("button", { class: "quick-connect", title: "Connect without saving a session", onclick: quickConnect }, icon("play", 14),
+          h("span", {}, `Connect to ${quickSession(target).name}`), h("kbd", {}, "Enter")) : null,
+        tree,
+        !list.length && !target && (q || this.favoritesOnly) ? h("p", { class: "muted small" }, "No matching sessions. Clear search or turn off Favorites only.") : null,
         !list.length && !q && !this.favoritesOnly && !this.folders.length
           ? h("p", { class: "muted small" }, "No saved sessions yet. Click + SSH to add a server, + Local for a terminal on this PC, or + Serial for a console cable. Use the folder button to group them.") : null,
         list.length && !q ? h("p", { class: "muted small hint" }, "Enter connects. Shift+F10 opens actions. Right-click or drag to a folder for more.") : null,
@@ -112,6 +121,9 @@ export class Sidebar {
     search.addEventListener("input", () => {
       this.sessionQuery = search.value;
       drawResults();
+    });
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing && parseQuickConnect(this.sessionQuery)) { e.preventDefault(); quickConnect(); }
     });
     const favorites = h("button", { class: "tool fav-toggle", "data-focus-key": "favorites", title: "Favorites only", "aria-label": "Favorites only", "aria-pressed": String(this.favoritesOnly), onclick: () => {
       this.favoritesOnly = !this.favoritesOnly;

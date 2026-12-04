@@ -14,6 +14,9 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 export type UiStyle = "standard" | "glass" | "material" | "fluent" | "dot" | "retro" | "minimal";
 export type AnimStyle = "fluid" | "bouncy" | "slide" | "subtle" | "off";
 /** Keyboard-interactive questions from an SSH server (one-time codes, 2FA). */
+/** Messages on an SSH open's prompt channel. */
+export type SshNotice = KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null } | { cipher: string };
+
 export interface KbdRequest {
   id: number;
   server: string;
@@ -352,11 +355,11 @@ export const api = {
     cols: number,
     rows: number,
     channel: Channel<TermOut>,
-    prompts: Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>,
+    prompts: Channel<SshNotice>,
     password?: string,
     passphrase?: string,
   ) => invoke<number>("term_open_ssh", { sessionId, cols, rows, channel, prompts, password, passphrase }),
-  termOpenSshQuick: (host: string, user: string, port: number, cols: number, rows: number, channel: Channel<TermOut>, prompts: Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>, password?: string) =>
+  termOpenSshQuick: (host: string, user: string, port: number, cols: number, rows: number, channel: Channel<TermOut>, prompts: Channel<SshNotice>, password?: string) =>
     invoke<number>("term_open_ssh_quick", { host, user, port, cols, rows, channel, prompts, password }),
   sshPromptAnswer: (id: number, answers: string[] | null) => invoke<void>("ssh_prompt_answer", { id, answers }),
   serialPortsList: () => invoke<{ ports: SerialPortInfo[]; baudRates: number[] }>("serial_ports_list"),

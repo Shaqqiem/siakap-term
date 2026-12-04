@@ -1064,6 +1064,7 @@ async fn finish_ssh_open(
         conn.disconnect().await;
         return Err(e);
     }
+    let _ = prompts.send(serde_json::json!({ "cipher": conn.cipher() }));
     let fw = if forwards.iter().any(|f| f.enabled) {
         let (fw, status) = siakap_core::forward::start(&conn, &forwards).await;
         let _ = prompts.send(serde_json::json!({ "forwards": status }));

@@ -133,10 +133,24 @@ pub struct Client {
     known: Vec<KnownHost>,
     rejection: Arc<Mutex<Option<CoreError>>>,
     remote: RemoteMap,
+    /// Negotiated cipher name, for the status bar.
+    cipher: Arc<Mutex<String>>,
 }
 
 impl client::Handler for Client {
     type Error = russh::Error;
+
+    async fn kex_done(
+        &mut self,
+        _secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        if let Ok(mut c) = self.cipher.lock() {
+            *c = names.cipher.as_ref().to_owned();
+        }
+        Ok(())
+    }
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         let pk = match key {
@@ -229,6 +243,7 @@ fn via_jump(e: CoreError, host: &str) -> CoreError {
 pub struct SshConnection {
     pub(crate) handle: Handle<Client>,
     pub(crate) remote: RemoteMap,
+    cipher: Arc<Mutex<String>>,
     /// The connection this one runs through, kept open while it is in use.
     _jump: Option<Arc<SshConnection>>,
 }
@@ -261,7 +276,9 @@ impl SshConnection {
         });
         let rejection = Arc::new(Mutex::new(None));
         let remote: RemoteMap = Arc::default();
+        let cipher: Arc<Mutex<String>> = Arc::default();
         let handler = Client {
+            cipher: cipher.clone(),
             host: p.host.clone(),
             port: p.port,
             known: p.known_hosts.clone(),
@@ -295,7 +312,12 @@ impl SshConnection {
             }
         };
         authenticate(&mut handle, &p).await?;
-        Ok(Arc::new(Self { handle, remote, _jump: jump }))
+        Ok(Arc::new(Self { handle, remote, cipher, _jump: jump }))
+    }
+
+    /// Cipher from the latest key exchange, e.g. `chacha20-poly1305@openssh.com`.
+    pub fn cipher(&self) -> String {
+        self.cipher.lock().map(|c| c.clone()).unwrap_or_default()
     }
 
     pub fn is_closed(&self) -> bool {

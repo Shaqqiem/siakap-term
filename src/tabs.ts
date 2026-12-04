@@ -13,13 +13,13 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import "@xterm/xterm/css/xterm.css";
 
-import { api, b64ToBytes, Channel, errorOf, messageOf, type ForwardStatus, type KbdRequest, type RedactedSession, type SerialConfig, type Settings, type TermOut } from "./api";
+import { api, b64ToBytes, Channel, errorOf, messageOf, type ForwardStatus, type KbdRequest, type SshNotice, type RedactedSession, type SerialConfig, type Settings, type TermOut } from "./api";
 import { serialSummary } from "./serial";
 import { xtermTheme } from "./themes";
 import { play } from "./sound";
 import { attachTouch } from "./touch";
 import { aggregate, TabCommandStatus } from "./status";
-import { $, alertDialog, confirmDialog, field, h, isModalOpen, modal, promptDialog, showMenu, toast, type MenuEntry } from "./ui";
+import { $, alertDialog, fill, confirmDialog, field, h, isModalOpen, modal, promptDialog, showMenu, toast, type MenuEntry } from "./ui";
 
 export type PaneStatus = "connecting" | "connected" | "closed";
 
@@ -65,6 +65,8 @@ export interface Pane {
   logPath?: string;
   /** Size last given to the shell or server ("cols x rows"). */
   sentSize?: string;
+  /** SSH cipher negotiated for this connection. */
+  cipher?: string;
 }
 
 /** Turn low-level errors into something a non-technical colleague can act on. */
@@ -734,8 +736,8 @@ export class TabManager {
     for (const f of bad) toast(`${f.text} didn't start: ${f.error ?? "unknown error"}`, "error", 10000);
   }
 
-  private promptChannel(pane: Pane, session: RedactedSession, attempt: number): Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }> {
-    const ch = new Channel<KbdRequest | { forwards: ForwardStatus[] } | { touch: string | null }>();
+  private promptChannel(pane: Pane, session: RedactedSession, attempt: number): Channel<SshNotice> {
+    const ch = new Channel<SshNotice>();
     ch.onmessage = async (msg) => {
       if (pane.disposed || !pane.attempt.current(attempt) || this.vaultLocked) {
         if ("id" in msg) void api.sshPromptAnswer(msg.id, null).catch(() => {});
@@ -743,6 +745,7 @@ export class TabManager {
       }
       if ("forwards" in msg) return this.showForwards(pane, msg.forwards);
       if ("touch" in msg) return this.touchNotice(pane, msg.touch);
+      if ("cipher" in msg) { pane.cipher = msg.cipher; return this.renderTabs(); }
       const req = msg;
       if (pane.disposed) return void api.sshPromptAnswer(req.id, null).catch(() => {});
       const answers = await signInDialog(req, `${session.user}@${session.host}`);
@@ -1721,7 +1724,8 @@ export class TabManager {
           "div",
           { class: `tab ${sessionColor(t.focused.session?.color)}${selected ? " active" : ""}${t.bell ? " tab-bell" : ""}${shownTabs.has(t) ? "" : " tab-enter"}`, title: description, onclick: () => this.activate(t) },
           h("button", { class: "tab-select", type: "button", "aria-pressed": String(selected), "aria-label": description, "data-tab-focus": `term-${t.uid}-select` },
-            marker, h("span", { class: "tab-title" }, label), recording ? h("span", { class: "tab-rec", title: "Logging to a file" }, "REC") : null),
+            marker, t.focused.kind === "local" ? null : h("span", { class: `tab-kind ${t.focused.kind}`, "aria-hidden": "true" }, t.focused.kind.toUpperCase()),
+            h("span", { class: "tab-title" }, label), recording ? h("span", { class: "tab-rec", title: "Logging to a file" }, "REC") : null),
           h("button", {
             class: "tab-close", type: "button", "aria-label": `Close tab ${label}`, "data-tab-focus": `term-${t.uid}-close`,
             title: "Close tab",
@@ -1761,6 +1765,22 @@ export class TabManager {
       restore?.focus({ preventScroll: true });
     }
     this.refreshSlots();
+    this.renderStatusBar();
+  }
+
+  /** Bottom bar for the focused SSH pane: who, where and how it is encrypted. */
+  private renderStatusBar() {
+    const bar = $("status-bar");
+    const p = this.activePage ? undefined : this.active?.focused;
+    const s = p?.kind === "ssh" && p.status === "connected" ? p.session : undefined;
+    bar.classList.toggle("hidden", !s);
+    if (!s) return;
+    const host = s.host.includes(":") ? `[${s.host}]` : s.host;
+    fill(bar,
+      h("span", { class: "dot connected", "aria-hidden": "true" }), h("span", {}, "SSH"),
+      h("span", { class: "mono" }, `${s.user}@${host}${s.port === 22 ? "" : `:${s.port}`}`),
+      p?.cipher ? h("span", { class: "mono muted", title: "Encryption negotiated with the server" }, p.cipher) : null,
+    );
   }
 }
 
