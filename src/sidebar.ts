@@ -379,10 +379,20 @@ export class Sidebar {
     return this.newSessionIn(kind, "");
   }
 
-  private async editSession(existing: RedactedSession | null, kind: Session["kind"], serial?: SerialConfig) {
+  /** Save an open tab that isn't a saved session yet (tab right-click). Typed passwords are never copied. */
+  saveAsSession(p: { kind: Session["kind"]; title: string; session?: RedactedSession; shellId?: string; serial?: SerialConfig }, linked: (s: RedactedSession) => void) {
+    const q = p.session;
+    const template: Partial<Session> =
+      p.kind === "ssh" && q ? { host: q.host, port: q.port, user: q.user, name: q.host }
+      : p.kind === "local" ? { shell: p.shellId ?? "", name: p.title }
+      : {};
+    return this.editSession(null, p.kind, p.serial, template, linked);
+  }
+
+  private async editSession(existing: RedactedSession | null, kind: Session["kind"], serial?: SerialConfig, template: Partial<Session> = {}, linked?: (s: RedactedSession) => void) {
     const s: Session = existing
       ? { ...existing, serial: existing.serial ?? DEFAULT_SERIAL }
-      : {
+      : { ...{
           id: "",
           name: serial ? `${serial.port} (${serial.baud})` : "",
           folder: this.newIn,
@@ -398,7 +408,7 @@ export class Sidebar {
           startupScript: "",
           startupEnabled: true,
           startupDir: "",
-        };
+        }, ...template };
     this.newIn = "";
     // data-f attributes give every field a stable name (used by tests too).
     const name = h("input", { "data-f": "name", value: s.name, spellcheck: "false", placeholder: "Optional, e.g. Web server" });
@@ -589,6 +599,8 @@ export class Sidebar {
             pw.value = "";
             close();
             await this.reload();
+            const made = linked && this.sessions.find((x) => x.id === id);
+            if (made) linked(made);
             if (connect) {
               const saved = this.sessions.find((x) => x.id === id);
               if (saved) this.connectSession(saved);

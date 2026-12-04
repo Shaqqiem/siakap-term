@@ -1615,6 +1615,9 @@ export class TabManager {
     tab.el.classList.toggle("multi", cellsOf(tab.root) > 1);
   }
 
+  /** Set by main.ts: open the session editor filled in from this pane. */
+  onSaveAsSession: (p: Pane, linked: (s: RedactedSession) => void) => void = () => {};
+
   private tabMenu(t: Tab, e: MouseEvent) {
     const i = this.tabs.indexOf(t);
     const others = this.tabs.filter((x) => x !== t);
@@ -1627,6 +1630,10 @@ export class TabManager {
         ? { label: "Stop logging to file", action: () => this.stopLog(t.focused) }
         : { label: "Log to file...", disabled: t.focused.status !== "connected", action: () => this.startLog(t.focused) },
       { label: "Duplicate tab", disabled: t.focused.kind === "serial", action: () => this.duplicateTab(t) },
+      ...(t.focused.session?.id ? [] : [{ label: "Save as session...", action: () => {
+        const p = t.focused;
+        this.onSaveAsSession(p, (saved) => { p.session = saved; p.title = saved.name; this.renderTabs(); });
+      } }]),
       ...(closed.length ? [{ label: "Reconnect", action: () => closed.forEach((p) => this.reconnectPane(p)) }] : []),
       { label: "Close tab", danger: true, action: () => this.closeTab(t) },
       { label: "Close other tabs", disabled: !others.length, action: () => this.closeTabs(others) },

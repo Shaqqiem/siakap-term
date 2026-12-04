@@ -103,6 +103,7 @@ void syncMaxButton();
 const tabs = new TabManager();
 const runner = new MacroRunner(tabs);
 const sidebar = new Sidebar(tabs, runner);
+tabs.onSaveAsSession = (p, linked) => void sidebar.saveAsSession(p, linked);
 let currentPanel: PanelName = "sessions";
 let collapsed = false;
 const screensaver = new Screensaver();
