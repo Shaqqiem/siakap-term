@@ -93,6 +93,7 @@ export class MacroPanel {
       showMenu(e as MouseEvent, [
         { label: "Export macros", action: () => this.exportBackup("macros") },
         { label: "Export sessions and macros", action: () => this.exportBackup("all") },
+        { label: "Export plain file (not scrambled)...", action: () => this.exportBackup("all", true) },
       ]);
     fillEl(
       panel,
@@ -573,7 +574,7 @@ export class MacroPanel {
     await this.sb.reload();
   }
 
-  async exportBackup(scope: "macros" | "all") {
-    await exportBackup(scope);
+  async exportBackup(scope: "macros" | "all", plain = false) {
+    await exportBackup(scope, plain);
   }
 }

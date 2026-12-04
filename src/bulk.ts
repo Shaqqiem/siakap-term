@@ -1,15 +1,31 @@
 // Deleting many sessions or macros at once (everything, or a folder and what's
 // inside), always behind a confirmation where you type how many will go.
 import { api, messageOf } from "./api";
-import { h, modal, toast } from "./ui";
+import { confirmDialog, h, modal, toast } from "./ui";
 
-/** Export a Siakap backup through the save dialog. */
-export async function exportBackup(scope: "macros" | "all"): Promise<boolean> {
-  const p = await api.pickSave("export", scope === "all" ? "siakap-backup.json" : "siakap-macros.json").catch((e) => (toast(messageOf(e), "error"), null));
+/** What a backup file holds; shown on export so nobody is surprised. */
+export const SCRAMBLED_NOTE = "Scrambled so it can't be read at a glance. Only Siakap can open it. Never includes saved passwords.";
+
+/**
+ * Export a Siakap backup through the save dialog. Scrambled by default; `plain`
+ * writes readable JSON (for the Siakap Tabby plugin) after a warning.
+ */
+export async function exportBackup(scope: "macros" | "all", plain = false): Promise<boolean> {
+  if (plain && !(await confirmDialog("Export a plain file?",
+    h("div", {},
+      h("p", {}, "Anyone who opens this file can read:"),
+      h("p", { class: "muted" }, scope === "all"
+        ? "host names, ports, user names, private key file paths, jump hosts, port forwards, macro scripts and startup commands."
+        : "macro scripts and folder names."),
+      h("p", {}, "Saved passwords are never included. Use this only for the Siakap Tabby plugin, and delete the file when you are done.")),
+    "Export plain file"))) return false;
+  const name = (scope === "all" ? "siakap-backup" : "siakap-macros") + (plain ? "-plain" : "") + ".json";
+  const p = await api.pickSave("export", name).catch((e) => (toast(messageOf(e), "error"), null));
   if (!p) return false;
   try {
-    await api.backupExportFile(p, scope);
-    toast(scope === "all" ? "Sessions, macros, folders and startup commands exported (no passwords)." : "Macros and folders exported.", "ok");
+    await api.backupExportFile(p, scope, plain);
+    const what = scope === "all" ? "Sessions, macros, folders and startup commands exported." : "Macros and folders exported.";
+    toast(plain ? `${what} Plain file, readable by anyone. No passwords.` : `${what} ${SCRAMBLED_NOTE}`, "ok");
     return true;
   } catch (e) {
     toast(messageOf(e), "error");

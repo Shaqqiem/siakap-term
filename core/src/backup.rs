@@ -487,8 +487,88 @@ fn file_uri_to_path(k: &str) -> String {
     }
 }
 
+// ---------------------------------------------------------------- scrambled files
+
+/// Exports are scrambled by default so the file can't be read at a glance.
+/// shortcut: the key is built into Siakap, so anyone with the program can open
+/// these files; it hides the contents from a casual reader and detects edits.
+/// Use a password-based format if backups ever leave the trusted group.
+pub const SCRAMBLED_FORMAT: &str = "siakap-scrambled";
+const SCRAMBLE_KEY: [u8; 32] = [0xaf, 0x72, 0x4e, 0x03, 0x2b, 0xac, 0x73, 0xdd, 0xe5, 0x07, 0x90, 0x2b, 0x6e, 0x84, 0xbf, 0xf1, 0x26, 0x7a, 0x51, 0x4a, 0xb7, 0x3d, 0x14, 0x5e, 0xe2, 0x7f, 0x78, 0x9b, 0xd2, 0x36, 0x59, 0x45];
+const SCRAMBLE_AAD: &[u8] = b"siakap-scrambled-v1";
+
+#[derive(Serialize, Deserialize)]
+struct Scrambled {
+    format: String,
+    version: u32,
+    nonce: String,
+    data: String,
+}
+
+/// Scramble a backup (XChaCha20-Poly1305, fresh random nonce).
+pub fn scramble(plain: &[u8]) -> Result<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+    use rand::RngCore;
+    let mut nonce = [0u8; 24];
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let data = XChaCha20Poly1305::new((&SCRAMBLE_KEY).into())
+        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad: SCRAMBLE_AAD })
+        .map_err(|_| CoreError::invalid("Could not scramble the backup."))?;
+    let out = Scrambled { format: SCRAMBLED_FORMAT.into(), version: 1, nonce: B64.encode(nonce), data: B64.encode(data) };
+    Ok(serde_json::to_vec(&out)?)
+}
+
+/// `Some(plain)` for a scrambled file, `None` for anything else (plain backups,
+/// MobaXterm). A scrambled file that was changed or damaged is an error.
+pub fn unscramble(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+    let Ok(s) = serde_json::from_slice::<Scrambled>(bytes) else { return Ok(None) };
+    if s.format != SCRAMBLED_FORMAT {
+        return Ok(None);
+    }
+    let damaged = || CoreError::invalid("This backup file is damaged or was changed, so Siakap won't import it.");
+    if s.version != 1 {
+        return Err(CoreError::invalid("This backup was made by a newer Siakap. Update Siakap, then import it again."));
+    }
+    let nonce = B64.decode(s.nonce).map_err(|_| damaged())?;
+    let data = B64.decode(s.data).map_err(|_| damaged())?;
+    if nonce.len() != 24 {
+        return Err(damaged());
+    }
+    XChaCha20Poly1305::new((&SCRAMBLE_KEY).into())
+        .decrypt(XNonce::from_slice(&nonce), Payload { msg: &data, aad: SCRAMBLE_AAD })
+        .map(Some)
+        .map_err(|_| damaged())
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn scrambled_round_trip_and_tamper() {
+        let plain = br#"{"format":"tabby-personal-sidebar","version":1,"macros":[]}"#;
+        let a = scramble(plain).unwrap();
+        let b = scramble(plain).unwrap();
+        assert_ne!(a, b, "fresh nonce each time");
+        assert!(!String::from_utf8_lossy(&a).contains("tabby-personal-sidebar"), "contents are not readable");
+        assert_eq!(unscramble(&a).unwrap().unwrap(), plain);
+        // Plain backups and other files pass through untouched.
+        assert!(unscramble(plain).unwrap().is_none());
+        assert!(unscramble(b"[Bookmarks]\nSubRep=").unwrap().is_none());
+        // Any change to the data is refused.
+        let mut v: serde_json::Value = serde_json::from_slice(&a).unwrap();
+        let d = v["data"].as_str().unwrap().to_string();
+        let flipped = if d.starts_with('A') { format!("B{}", &d[1..]) } else { format!("A{}", &d[1..]) };
+        v["data"] = json!(flipped);
+        assert!(unscramble(&serde_json::to_vec(&v).unwrap()).is_err());
+        v["data"] = json!(d);
+        v["version"] = json!(2);
+        assert!(unscramble(&serde_json::to_vec(&v).unwrap()).is_err());
+    }
     use super::*;
 
     const PLUGIN_BACKUP: &str = r#"{

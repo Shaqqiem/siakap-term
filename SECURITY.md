@@ -155,6 +155,12 @@ folder, host, user and serial setting is checked). Duplicate macros are skipped,
 Imported macros must be reviewed before their first run, and imported startup commands stay switched off until you
 enable them. Exports never contain passwords.
 
+Exports are **scrambled**, not encrypted: XChaCha20-Poly1305 with a key built into Siakap. That stops a casual reader
+(someone who opens the file in Notepad or finds it in a synced folder) and makes Siakap refuse a file that was edited
+or damaged. It does **not** protect against anyone who has the Siakap installer, because the key is inside it. Treat a
+backup like the session list it holds: host names, user names, key file paths and macro scripts. A plain export (for
+the Siakap Tabby plugin) is readable by anyone and asks for confirmation first.
+
 **Privacy.** The app has no telemetry, analytics, automatic crash reporting or automatic update check, and loads no remote
 fonts or scripts. It doesn't log terminal output, passwords or keys on its own; session logs are only written when you
 turn them on. The only network traffic is the SSH sessions you start, and one request you trigger yourself:
@@ -231,7 +237,8 @@ the preview before you share it.
 - **WebView2.** It's a Microsoft component that Windows updates on its own schedule. Siakap only loads its own files
   into it, and Tauri disables SmartScreen lookups, but the runtime itself is outside this app's control.
 - **The servers you connect to**, and whatever they do with what you type.
-- **Exported macros.** These are plain JSON files, so don't put secrets in macros.
+- **Exported backups.** They are scrambled with a key built into Siakap, so anyone with Siakap can open them, and a
+  plain export can be read by anyone. Don't put secrets in macros or startup commands.
 - **Session logs and saved output.** They are plain, unencrypted text containing everything the terminal showed,
   including anything sensitive that was printed (a password you typed is normally not echoed, so it isn't logged).
   Logging is off unless you turn it on. Keep the log folder private, and delete logs you no longer need.

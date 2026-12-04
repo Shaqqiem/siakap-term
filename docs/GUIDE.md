@@ -231,6 +231,10 @@ startup commands. Two things are deliberate:
 
 Passwords are never part of a backup.
 
+Backups made by Siakap Terminal are scrambled, so they can't be read at a glance and only Siakap can open them. Siakap
+refuses a scrambled file that was changed. To move data back to the Siakap Tabby plugin, use **Export plain file (not
+scrambled)** in the Sessions or Macros *More* menu; that file is readable by anyone, so delete it when you are done.
+
 ### Moving from MobaXterm
 
 In MobaXterm, right-click **User sessions** > **Export all sessions to file** (`.mxtsessions`), and export your macros

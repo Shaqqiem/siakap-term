@@ -774,7 +774,7 @@ pub fn debug_grant_path(st: State<'_, AppState>, path: String) {
 
 /// Export a Siakap backup: `scope` is "macros" or "all" (sessions without passwords too).
 #[tauri::command]
-pub async fn backup_export_file(st: State<'_, AppState>, path: String, scope: String) -> Res<usize> {
+pub async fn backup_export_file(st: State<'_, AppState>, path: String, scope: String, plain: Option<bool>) -> Res<usize> {
     let path = granted_path(&st, &path)?;
     let (value, n) = {
         let v = st.vault();
@@ -782,7 +782,10 @@ pub async fn backup_export_file(st: State<'_, AppState>, path: String, scope: St
         let sc = if scope == "all" { backup::Scope::All } else { backup::Scope::Macros };
         (backup::export(d, sc), d.macros.len())
     };
-    atomic_write(&path, serde_json::to_string_pretty(&value)?.as_bytes())?;
+    let json = serde_json::to_string_pretty(&value)?;
+    // Scrambled by default; plain only when asked for (the Tabby plugin reads plain files).
+    let bytes = if plain == Some(true) { json.into_bytes() } else { backup::scramble(json.as_bytes())? };
+    atomic_write(&path, &bytes)?;
     Ok(n)
 }
 
@@ -794,7 +797,9 @@ pub async fn backup_import_file(st: State<'_, AppState>, path: String, trust: Op
     if meta.len() as usize > backup::MAX_BACKUP_BYTES {
         return Err(CoreError::invalid("Choose a backup smaller than 20 MB."));
     }
-    let text = siakap_core::mobaxterm::decode(&std::fs::read(&path)?);
+    let raw = std::fs::read(&path)?;
+    let raw = backup::unscramble(&raw)?.unwrap_or(raw);
+    let text = siakap_core::mobaxterm::decode(&raw);
     if siakap_core::mobaxterm::looks_like_mobaxterm(&text) {
         let shells: Vec<String> = pty::known_shells().into_iter().map(|s| s.id).collect();
         let r = st.vault().update(|d| siakap_core::mobaxterm::import(&text, d, &shells))?;

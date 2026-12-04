@@ -150,6 +150,7 @@ export class Sidebar {
               { label: "New folder", action: () => this.folderDialog("", null) },
               { label: "Import sessions and macros...", action: () => this.macroPanel.importBackup() },
               { label: "Export sessions and macros...", action: () => this.macroPanel.exportBackup("all") },
+              { label: "Export plain file (not scrambled)...", action: () => this.macroPanel.exportBackup("all", true) },
             ]),
         }, icon("more", 15)),
       ),

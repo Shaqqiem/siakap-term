@@ -336,7 +336,7 @@ export const api = {
   macroMove: (id: string, folder: string) => invoke<void>("macro_move", { id, folder }),
   macroFolderSave: (name: string, parent: string, oldPath: string | null) =>
     invoke<string>("macro_folder_save", { name, parent, oldPath }),
-  backupExportFile: (path: string, scope: "macros" | "all") => invoke<number>("backup_export_file", { path, scope }),
+  backupExportFile: (path: string, scope: "macros" | "all", plain = false) => invoke<number>("backup_export_file", { path, scope, plain }),
   backupImportFile: (path: string, trust = false) => invoke<ImportReport>("backup_import_file", { path, trust }),
   macrosSetReview: (folder: string, review: boolean) => invoke<number>("macros_set_review", { folder, review }),
 
