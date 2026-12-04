@@ -124,6 +124,7 @@ settingsPanel.onMacroReview = async (review) => {
   await sidebar.reload();
   void settingsPanel.render(true);
 };
+tabs.beforePageClose = (p) => (p.id === "settings" ? settingsPanel.confirmLeave() : Promise.resolve(true));
 settingsPanel.onImportBackup = () => void sidebar.macroPanel.importBackup().then(() => settingsPanel.render());
 settingsPanel.onDeleteAll = (kind) => void sidebar.deleteAll(kind).then(() => settingsPanel.render());
 /** The fishing game, in its own tab. */
@@ -144,6 +145,26 @@ function previousMinor(): string {
   return min > 0 ? `${maj}.${min - 1}.999` : `${maj - 1}.999.999`;
 }
 
+/** Tabs top/bottom/left/right and the side panel left/right. */
+function applyLayout(s: Settings) {
+  const pos = s.tabsPosition ?? "top";
+  const app = $("app");
+  for (const p of ["bottom", "left", "right"]) app.classList.toggle(`tabs-${p}`, pos === p);
+  app.classList.toggle("side-right", s.sidePanel === "right");
+  const strip = $("tabs");
+  const dock = $("tab-dock");
+  const bar = document.querySelector(".tabbar")!;
+  if (pos === "top") {
+    if (strip.parentElement !== bar) bar.prepend(strip);
+  } else {
+    if (strip.parentElement !== dock) dock.prepend(strip);
+    // DOM order follows the screen, so Tab moves through the window in reading order.
+    $("workspace").insertAdjacentElement(pos === "left" ? "beforebegin" : "afterend", dock);
+  }
+  dock.classList.toggle("hidden", pos === "top");
+}
+$("btn-dock-new").addEventListener("click", () => $("btn-new-local").click());
+
 let shownHidden: boolean | undefined;
 function applySettings(s: Settings) {
   setCustomKeys(s.keybindings);
@@ -162,6 +183,7 @@ function applySettings(s: Settings) {
   app.toggle("tab-close-hover", !!s.tabCloseOnHover);
   app.toggle("no-tab-badges", s.tabBadges === false);
   app.toggle("no-status-bar", s.statusBar === false);
+  applyLayout(s);
   if (shownHidden !== s.sftpShowHidden) {
     shownHidden = s.sftpShowHidden;
     void sftp.refresh();
@@ -610,7 +632,7 @@ const ALL_STEPS: TourStep[] = [
   {
     since: "0.7.0",
     title: "Themes colour the whole app",
-    text: "A theme now recolours the panels, tabs and menus too (light themes give a light app), and the app icon matches it. Undo and Revert all, bottom left, put back any change you make here.",
+    text: "A theme now recolours the panels, tabs and menus too (light themes give a light app), and the app icon matches it. Changes show at once; Save keeps them and Discard puts them back.",
     target: "#set-appearance",
     before: () => openSettings("appearance"),
   },
@@ -953,7 +975,7 @@ async function lockNow(reason = "") {
 function leavePage() {
   if (!tabs.activePage) return;
   if (tabs.active) tabs.activate(tabs.active);
-  else tabs.closePage(tabs.activePage);
+  else tabs.requestClosePage(tabs.activePage);
 }
 
 /** For tour steps that ask you to click a rail button: start with the panel closed. */
@@ -1006,9 +1028,10 @@ document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach
   res.addEventListener("pointerdown", (e) => {
     if (collapsed) return;
     res.setPointerCapture(e.pointerId);
-    const left = $("panel").getBoundingClientRect().left;
+    const box = $("panel").getBoundingClientRect();
+    const right = app.classList.contains("side-right");
     const move = (ev: PointerEvent) => {
-      const w = Math.min(800, Math.max(180, ev.clientX - left));
+      const w = Math.min(800, Math.max(180, right ? box.right - ev.clientX : ev.clientX - box.left));
       app.style.setProperty("--panel-width", `${w}px`);
       try {
         localStorage.setItem("panelWidth", String(w));

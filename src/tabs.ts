@@ -238,6 +238,13 @@ export class TabManager {
     this.onPageChange(p);
   }
 
+  /** Asked before a page tab is closed from its tab; false keeps it open. */
+  beforePageClose: (p: Page) => Promise<boolean> = async () => true;
+
+  requestClosePage(p: Page) {
+    void this.beforePageClose(p).then((ok) => ok && this.pages.includes(p) && this.closePage(p));
+  }
+
   closePage(p: Page) {
     p.el.remove();
     this.pages = this.pages.filter((x) => x !== p);
@@ -1654,18 +1661,20 @@ export class TabManager {
     for (const t of list) for (const p of panesOf(t.root)) await this.closePane(p);
   }
 
-  /** Drag a tab sideways to move it. */
+  /** Drag a tab along the strip (sideways, or up and down when tabs are on the side) to move it. */
   private bindTabDrag(el: HTMLElement) {
     el.addEventListener("pointerdown", (down) => {
       if (down.button !== 0 || (down.target as HTMLElement).closest(".tab-close")) return;
-      const sx = down.clientX;
+      const vertical = getComputedStyle(this.tabbar).flexDirection === "column";
+      const at = (e: PointerEvent) => (vertical ? e.clientY : e.clientX);
+      const sx = at(down);
       const els = ([...this.tabbar.children] as HTMLElement[]).filter((x) => !x.classList.contains("page-tab"));
       const rects = els.map((x) => x.getBoundingClientRect());
       const from = els.indexOf(el);
       let active = false;
       let to = from;
       const move = (e: PointerEvent) => {
-        const dx = e.clientX - sx;
+        const dx = at(e) - sx;
         if (!active) {
           if (Math.abs(dx) < 6) return;
           active = true;
@@ -1673,8 +1682,8 @@ export class TabManager {
           el.classList.add("tab-dragging");
           document.body.classList.add("is-dragging");
         }
-        el.style.transform = `translateX(${dx}px)`;
-        to = rects.findIndex((r) => e.clientX < r.left + r.width / 2);
+        el.style.transform = vertical ? `translateY(${dx}px)` : `translateX(${dx}px)`;
+        to = rects.findIndex((r) => (vertical ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2));
         if (to === -1) to = rects.length - 1;
         else if (to > from) to -= 1;
         els.forEach((x, k) => {
@@ -1756,10 +1765,10 @@ export class TabManager {
           "div",
           { class: `tab page-tab${p === this.activePage ? " active" : ""}${shownTabs.has(p) ? "" : " tab-enter"}`, title: p.title, "data-page-tab": p.id, onclick: () => this.activatePage(p) },
           h("button", { class: "tab-select", type: "button", "aria-pressed": String(p === this.activePage), "aria-label": p.title, "data-tab-focus": `page-${p.id}-select` }, icon(p.icon, 14), h("span", { class: "tab-title" }, p.title)),
-          h("button", { class: "tab-close", type: "button", "aria-label": `Close ${p.title}`, "data-tab-focus": `page-${p.id}-close`, title: `Close ${p.title}`, onclick: (e: Event) => (e.stopPropagation(), this.closePage(p)) }, icon("x", 13)),
+          h("button", { class: "tab-close", type: "button", "aria-label": `Close ${p.title}`, "data-tab-focus": `page-${p.id}-close`, title: `Close ${p.title}`, onclick: (e: Event) => (e.stopPropagation(), this.requestClosePage(p)) }, icon("x", 13)),
         );
-        el.addEventListener("auxclick", (e) => (e as MouseEvent).button === 1 && this.closePage(p));
-        el.addEventListener("contextmenu", (e) => showMenu(e, [{ label: `Close ${p.title}`, action: () => this.closePage(p) }]));
+        el.addEventListener("auxclick", (e) => (e as MouseEvent).button === 1 && this.requestClosePage(p));
+        el.addEventListener("contextmenu", (e) => showMenu(e, [{ label: `Close ${p.title}`, action: () => this.requestClosePage(p) }]));
         shownTabs.add(p);
         return el;
       }),

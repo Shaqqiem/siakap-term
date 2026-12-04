@@ -56,31 +56,30 @@ export class SettingsPanel {
   /** The page's content (id "panel-settings"). */
   readonly el = h("div", { id: "panel-settings", class: "settings-page" });
   private s!: Settings;
-  private saveTimer = 0;
   private saves = new SaveQueue();
   private revision = 0;
   private generation = 0;
-  private pending = false;
+  /** The settings as last saved; Discard goes back to these. */
+  private saved: Settings | null = null;
 
+  /** Lock: drop unsaved changes. */
   cancelPending() {
-    window.clearTimeout(this.saveTimer);
     this.generation++;
     this.revision++;
-    this.pending = false;
-    this.history = [];
-    this.opened = null;
+    this.saved = null;
+  }
+
+  /** Changes shown but not saved yet. */
+  get dirty(): boolean {
+    return !!this.saved && JSON.stringify(this.saved) !== JSON.stringify(this.s);
   }
   private status = h("span", { class: "save-status muted small", role: "status" });
   private query = "";
   /** Which collapsible lists are open (kept across redraws). */
   private folds: Record<string, boolean> = {};
   private scrollTo = "";
-  /** Settings before each change (newest last), for Undo. */
-  private history: Settings[] = [];
-  /** Settings as they were when this Settings tab was opened, for Revert all. */
-  private opened: Settings | null = null;
-  private undoBtn = h("button", { type: "button", class: "small-btn", title: "Undo the last change (Ctrl+Z)" }, icon("undo", 14), " Undo") as HTMLButtonElement;
-  private revertBtn = h("button", { type: "button", class: "small-btn", title: "Put back every setting as it was when you opened Settings" }, icon("refresh", 14), " Revert all") as HTMLButtonElement;
+  private saveBtn = h("button", { type: "button", class: "primary small-btn", "data-f": "settings-save", title: "Keep these changes (Ctrl+S)" }, "Save") as HTMLButtonElement;
+  private discardBtn = h("button", { type: "button", class: "small-btn", "data-f": "settings-discard", title: "Put back the settings as they were last saved" }, "Discard") as HTMLButtonElement;
   /** Set by main.ts: show the screensaver now. */
   onPreviewScreensaver?: () => void;
   /** Set by main.ts: open the fishing game. */
@@ -98,13 +97,14 @@ export class SettingsPanel {
     private onSaved: (s: Settings) => void,
     private onTour: (kind: "full" | "whatsNew") => void = () => {},
   ) {
-    // Ctrl+Z undoes the last settings change (not while typing in a box).
     this.el.addEventListener("keydown", (e) => {
-      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "z" && !(e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=range]), textarea")) {
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        this.undo();
+        void this.save();
       }
     });
+    this.saveBtn.onclick = () => void this.save();
+    this.discardBtn.onclick = () => this.discard();
   }
 
   /** Set by main.ts: the vault's password mode changed. */
@@ -121,61 +121,73 @@ export class SettingsPanel {
 
   // ------------------------------------------------------------ saving
 
-  /** Merge a change into the settings and save it shortly after. */
-  private set(patch: Partial<Settings>, rerender = false, undoable = true) {
-    if (undoable) {
-      this.history.push(this.s);
-      if (this.history.length > 100) this.history.shift();
-    }
+  /** Merge a change into the settings and show it at once; Save keeps it. */
+  private set(patch: Partial<Settings>, rerender = false) {
     this.s = { ...this.s, ...patch };
-    this.syncUndo();
     this.onSaved(this.s); // apply at once (theme, fonts, ...)
-    window.clearTimeout(this.saveTimer);
-    this.status.textContent = "Saving...";
-    const revision = ++this.revision;
-    const generation = this.generation;
-    const snapshot = this.s;
-    this.pending = true;
-    this.saveTimer = window.setTimeout(() => {
-      void this.saves.run(async () => {
-        if (generation !== this.generation || revision !== this.revision) return;
-        try {
-          const saved = await api.settingsSave(snapshot);
-          if (generation !== this.generation || revision !== this.revision) return;
-          this.s = saved;
-          this.onSaved(saved);
-          this.status.textContent = "All changes saved";
-        } catch (e) {
-          if (generation !== this.generation || revision !== this.revision) return;
-          this.status.textContent = "Changes not saved";
-          toast(messageOf(e), "error");
-        } finally {
-          if (generation === this.generation && revision === this.revision) this.pending = false;
-        }
-      });
-    }, 300);
+    this.syncSave();
     if (rerender) void this.render(true);
   }
 
-  private syncUndo() {
-    this.undoBtn.disabled = !this.history.length;
-    this.revertBtn.disabled = !this.opened || JSON.stringify(this.opened) === JSON.stringify(this.s);
+  private syncSave() {
+    const dirty = this.dirty;
+    this.saveBtn.disabled = this.discardBtn.disabled = !dirty;
+    this.status.textContent = dirty ? "Unsaved changes" : this.saved ? "All changes saved" : "";
+    this.el.classList.toggle("dirty", dirty);
   }
 
-  /** Put back the settings from before the last change. */
-  undo() {
-    const prev = this.history.pop();
-    if (!prev) return;
-    this.set(prev, true, false);
-    toast("Undid the last change.", "info", 1800);
+  /** Keep the changes. Resolves false if saving failed. */
+  save(): Promise<boolean> {
+    const generation = this.generation;
+    const snapshot = this.s;
+    this.status.textContent = "Saving...";
+    return this.saves.run(async () => {
+      try {
+        const saved = await api.settingsSave(snapshot);
+        if (generation !== this.generation) return false;
+        this.saved = saved;
+        // A change made while saving stays unsaved.
+        if (this.s === snapshot) this.s = saved;
+        this.onSaved(this.s);
+        this.syncSave();
+        return true;
+      } catch (e) {
+        if (generation === this.generation) {
+          this.syncSave();
+          toast(messageOf(e), "error");
+        }
+        return false;
+      }
+    });
   }
 
-  /** Put back every setting as it was when Settings was opened. */
-  revertAll() {
-    if (!this.opened) return;
-    this.history.push(this.s);
-    this.set(this.opened, true, false);
-    toast("Settings are back to how they were when you opened this tab.", "info", 2500);
+  /** Put back the settings as they were last saved. */
+  discard() {
+    if (!this.saved || !this.dirty) return;
+    this.s = this.saved;
+    this.onSaved(this.s);
+    this.syncSave();
+    void this.render(true);
+  }
+
+  /** Before the Settings tab closes: ask about unsaved changes. False keeps it open. */
+  async confirmLeave(): Promise<boolean> {
+    if (!this.dirty) return true;
+    const choice = await modal<"save" | "discard" | null>(
+      "Save your changes?",
+      (close) => ({
+        body: h("p", {}, "Some settings were changed but not saved."),
+        actions: [
+          h("button", { type: "button", onclick: () => close(null) }, "Cancel"),
+          h("button", { type: "button", "data-f": "leave-discard", onclick: () => close("discard") }, "Discard"),
+          h("button", { type: "button", class: "primary", "data-f": "leave-save", onclick: () => close("save") }, "Save"),
+        ],
+      }),
+      { dismissValue: null },
+    );
+    if (choice === "save") return this.save();
+    if (choice === "discard") this.discard();
+    return choice === "discard";
   }
 
   // ------------------------------------------------------------ controls
@@ -243,15 +255,14 @@ export class SettingsPanel {
     let vs: Awaited<ReturnType<typeof api.vaultStatus>>;
     try {
       // A redraw after a change keeps the settings being edited (a save may still be pending).
-      const fresh = (keepScroll || this.pending) && this.s ? Promise.resolve(this.s) : api.settingsGet();
+      // Unsaved changes stay on screen across redraws and reopening.
+      const fresh = (keepScroll || this.dirty) && this.s ? Promise.resolve(this.s) : api.settingsGet();
       let loaded: Settings;
       [loaded, hosts, shells, { sessions }, vs] = await Promise.all([fresh, api.knownHostsList(), api.shellsList(), api.sessionsList(), api.vaultStatus()]);
       if (generation !== this.generation) return;
-      if (revision === this.revision) this.s = loaded;
-      if (!keepScroll) {
-        // A fresh open of Settings: this is what "Revert all" goes back to.
-        this.opened = this.s;
-        this.history = [];
+      if (revision === this.revision) {
+        if (!this.saved || !this.dirty) this.saved = loaded;
+        this.s = loaded;
       }
     } catch (e) {
       if (generation === this.generation) el.replaceChildren(h("p", { class: "error" }, messageOf(e)));
@@ -405,15 +416,13 @@ export class SettingsPanel {
         h("div", { class: "settings-version muted small" }, `Siakap Terminal ${APP_VERSION}`),
         search,
         nav,
-        h("div", { class: "undo-bar" }, this.undoBtn, this.revertBtn),
+        h("div", { class: "undo-bar" }, this.discardBtn, this.saveBtn),
         this.status,
       ),
       body,
     );
     filter();
-    this.undoBtn.onclick = () => this.undo();
-    this.revertBtn.onclick = () => this.revertAll();
-    this.syncUndo();
+    this.syncSave();
     if (this.scrollTo) {
       const target = body.querySelector(`#set-${this.scrollTo}`);
       this.scrollTo = "";
@@ -521,6 +530,9 @@ export class SettingsPanel {
       this.toggle("railLabels", "Show labels under the left-hand buttons"),
       this.choice("tabWidth", "Tab width", "", [["compact", "Compact"], ["normal", "Normal"], ["wide", "Wide"]], (v) => v as Settings["tabWidth"]),
       this.toggle("tabCloseOnHover", "Show a tab's close button only when pointing at it"),
+      this.sub("Layout"),
+      this.choice("tabsPosition", "Tabs", "Where the tab strip sits. On the left or right, tabs are listed one under another.", [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]], (v) => v as Settings["tabsPosition"]),
+      this.choice("sidePanel", "Side panel", "The buttons with Sessions, Macros and SFTP.", [["left", "Left"], ["right", "Right"]], (v) => v as Settings["sidePanel"]),
       this.choice("settingsMenu", "Settings menu", "Where the Settings categories sit.", [["left", "Left"], ["top", "Top"]], (v) => v as Settings["settingsMenu"], true),
     ];
   }
@@ -1025,7 +1037,9 @@ export class SettingsPanel {
         try {
           const d = await api.logFolderPick();
           if (!d) return;
-          this.s = { ...this.s, logDir: d }; // the backend stored it; keep the page in step
+          // The backend stored it already; keep the page and the saved copy in step.
+          this.s = { ...this.s, logDir: d };
+          if (this.saved) this.saved = { ...this.saved, logDir: d };
           await this.render(true);
           toast(`Session logs will go to ${d}`, "ok");
         } catch (e) {
