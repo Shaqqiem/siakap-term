@@ -463,6 +463,13 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.15.0",
+    title: "Developer mode",
+    text: "Turn on Developer mode here to get a + button on the left rail. Paste a command into it to make a button that runs it in a new tab, or to run it each time Siakap starts.",
+    target: "#set-startup",
+    before: () => openSettings("startup"),
+  },
+  {
     since: "0.14.0",
     title: "Workspaces",
     text: "Save the tab you have open, splits and all, as a workspace, and open it again from here. Terminals, PowerShell and WSL panes start by themselves; SSH panes wait until you press R.",

@@ -6,6 +6,8 @@ from this file.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-04
+
 ### Added
 - **Developer mode.** Turn it on in *Settings → General*, and a + button appears on the left rail. Paste a command
   (one or more lines), pick the terminal it runs in (PowerShell, cmd or a WSL distro), and Siakap makes a rail button
