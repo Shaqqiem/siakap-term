@@ -119,6 +119,7 @@ const settingsPanel = new SettingsPanel((s) => applySettings(s), (kind) => void 
 settingsPanel.onPasswordModeChanged = () => void refreshVaultStatus().catch(() => {});
 settingsPanel.onPreviewScreensaver = () => { tabs.disarmBroadcast(); screensaver.start(); };
 settingsPanel.onPlayFishing = () => openFishing();
+settingsPanel.onPluginsChanged = () => void startPlugins();
 settingsPanel.macroCounts = () => ({ total: sidebar.macros.length, asking: sidebar.macros.filter((m) => m.editBeforeRun).length });
 settingsPanel.onMacroReview = async (review) => {
   try {

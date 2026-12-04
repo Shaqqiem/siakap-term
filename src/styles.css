@@ -847,5 +847,6 @@ details.organise > summary .muted { font-weight: 400; }
 .dev-add .check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 
 /* in-house plugins */
+.plugin-actions { display: flex; gap: 8px; align-items: center; }
 .plugin-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 4px 0; }
 .plugin-code { width: 100%; font-family: var(--mono, monospace); font-size: 12px; resize: vertical; }

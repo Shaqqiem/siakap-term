@@ -6,6 +6,11 @@ from this file.
 
 ## [Unreleased]
 
+### Added
+- **Plugins from your team.** *Settings → Security → Plugins* installs a `.siakap-plugin` file signed by your team.
+  Siakap shows the plugin's name, version, author and description before installing, and refuses files that were
+  changed or signed by anyone else. `scripts/plugin-sign.mjs` makes the signing key and signs plugins.
+
 ## [0.15.0] - 2026-12-04
 
 ### Added

@@ -78,10 +78,21 @@ default-src 'self'; script-src 'self' siakapplugin: http://siakapplugin.localhos
 img-src 'self' data:; connect-src ipc: http://ipc.localhost
 ```
 
-`siakapplugin:` is the app's own protocol for in-house scripts that the maintainers add. It serves nothing unless
-they were turned on with the maintainer password (checked by the backend, the same slow Argon2id as the vault),
-and only while the vault is unlocked. These scripts run with the app's full access, so they are only for code you wrote
-yourself. Holding Shift while unlocking starts without them.
+`siakapplugin:` is the app's own protocol for in-house plugins. It serves a plugin only while the vault is unlocked
+and that plugin is switched on, and only if one of these holds:
+
+- The plugin is installed from a `.siakap-plugin` file signed with Ed25519 by a key built into Siakap
+  (`TRUSTED_KEYS` in `core/src/plugin_sign.rs`). The signature covers the name, version, author, description and
+  code. The backend checks it when the file is opened, again when it is installed, and again each time the code is
+  served, so a changed file, a file signed by another key, or code changed in the vault later is refused. A
+  copy of Siakap with no trusted keys installs no plugin files. The private signing key stays with the team that
+  signs; it is never in this repository.
+- The plugins were turned on with the maintainer password (checked by the backend, the same slow Argon2id as the
+  vault).
+
+Plugins run with the app's full access, so only install ones from your own team. Holding Shift while unlocking starts
+without them. Anyone who holds the signing key can make a plugin every copy of that build trusts; if it leaks, remove
+its public key and release a new version.
 
 Text from the vault is always inserted with `textContent`, never as HTML. The web view can't navigate away from the
 app's own pages (enforced by the backend), and it can't open new windows. Links that a program or server prints into

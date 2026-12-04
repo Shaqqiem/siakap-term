@@ -22,6 +22,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ACTIONS, comboLabel, comboOf, keysFor, stealsFromTerminal, usableCombo, usedBy, type ActionId } from "./keys";
 import { pickAnimation } from "./anim/index";
 import { SCRAMBLED_NOTE, exportBackup } from "./bulk";
+import { isLoaded, pluginApi, type Plugin } from "./plugins";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -107,6 +108,8 @@ export class SettingsPanel {
     this.discardBtn.onclick = () => this.discard();
   }
 
+  /** Set by main.ts: load plugins that were just installed or switched on. */
+  onPluginsChanged?: () => void;
   /** Set by main.ts: the vault's password mode changed. */
   onPasswordModeChanged?: () => void;
   /** Set by main.ts: import a backup (same flow as the Macros panel). */
@@ -301,6 +304,7 @@ export class SettingsPanel {
       { id: "security", title: "Security", icon: "lock", sections: [
         { id: "security", title: "Vault and security key", icon: "lock", build: () => this.security(vs) },
         { id: "hosts", title: `Trusted servers (${hosts.length})`, icon: "shield", build: () => this.hosts(hosts) },
+        { id: "plugins", title: "Plugins", icon: "grid", build: () => this.plugins() },
       ] },
       { id: "backup", title: "Backup", icon: "export", sections: [
         { id: "backup", title: "Export and restore", icon: "export", build: () => this.backup() },
@@ -1059,6 +1063,67 @@ export class SettingsPanel {
       auto,
       this.toggle("logTimestamps", "Start each logged line with the time", "Applies to logs started from now on."),
       this.row("Log folder", "Logs are plain text and contain everything the terminal shows, so keep this folder private. To log just one terminal, right-click its tab.", h("div", { class: "inline log-dir-row" }, dir, pick)),
+    ];
+  }
+
+  /** Plugins signed by your team: install from a file, switch on/off, remove. */
+  private plugins(): HTMLElement[] {
+    const list = h("div", { class: "plugin-list" });
+    const draw = async () => {
+      const { plugins } = await pluginApi.list().catch(() => ({ plugins: [] as Plugin[] }));
+      const signed = plugins.filter((p) => p.signature);
+      list.replaceChildren(
+        ...(signed.length
+          ? signed.map((p) => {
+              const sw = h("input", { type: "checkbox", class: "switch", checked: p.enabled, "aria-label": `Turn ${p.name} on or off` }) as HTMLInputElement;
+              sw.addEventListener("change", async () => {
+                try {
+                  await pluginApi.setEnabled(p.id, sw.checked);
+                  if (sw.checked) this.onPluginsChanged?.();
+                  else if (isLoaded(p.id)) toast(`${p.name} stops after Siakap restarts.`, "info");
+                } catch (e) {
+                  sw.checked = !sw.checked;
+                  toast(messageOf(e), "error");
+                }
+              });
+              const remove = h("button", { type: "button", class: "small-btn", onclick: async () => {
+                if (!(await confirmDialog("Remove plugin", `Remove ${p.name}?`, "Remove", { danger: true }))) return;
+                try {
+                  await pluginApi.remove(p.id);
+                  if (isLoaded(p.id)) toast(`${p.name} stops after Siakap restarts.`, "info");
+                  void draw();
+                } catch (e) {
+                  toast(messageOf(e), "error");
+                }
+              } }, "Remove");
+              return this.row(`${p.name} ${p.version ?? ""}`.trim(), [p.author && `By ${p.author}`, p.description].filter(Boolean).join(". "), h("div", { class: "plugin-actions" }, remove, sw));
+            })
+          : [h("p", { class: "muted small" }, "No plugins installed.")]),
+      );
+    };
+    void draw();
+    const install = async () => {
+      try {
+        const [path] = await api.pickFiles("plugin", false);
+        if (!path) return;
+        const f = await pluginApi.readFile(path);
+        const body = h("div", {},
+          h("p", {}, h("strong", {}, `${f.name} ${f.version}`), ` by ${f.author}`),
+          f.description ? h("p", { class: "pre" }, f.description) : "",
+          h("p", { class: "muted small" }, "Signed by your team. A plugin runs inside Siakap with full access to your sessions and terminals. Hold Shift while unlocking to start without plugins."),
+        );
+        if (!(await confirmDialog("Install plugin", body, "Install"))) return;
+        await pluginApi.installSigned(f);
+        toast(`${f.name} installed.`, "ok");
+        void draw();
+        this.onPluginsChanged?.();
+      } catch (e) {
+        toast(messageOf(e), "error");
+      }
+    };
+    return [
+      this.row("Install a plugin", "Opens a .siakap-plugin file. Only plugins signed by your team install; changed files are refused.", h("button", { type: "button", "data-f": "plugin-install", onclick: () => void install() }, "Install plugin file...")),
+      list,
     ];
   }
 

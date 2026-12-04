@@ -1,6 +1,6 @@
-// In-house plugins: scripts the admin pastes in, run in the app window with full
-// access (like a userscript). They're off until turned on with the admin
-// password; the backend serves a plugin's code only while they're on.
+// In-house plugins: scripts run in the app window with full access (like a
+// userscript). Either pasted in by the admin (needs the admin password), or
+// installed from a .siakap-plugin file signed by a key built into Siakap.
 // Each plugin is a classic <script> from the siakapplugin: protocol.
 
 import { invoke } from "@tauri-apps/api/core";
@@ -15,6 +15,22 @@ export interface Plugin {
   name: string;
   code: string;
   enabled: boolean;
+  version?: string;
+  author?: string;
+  description?: string;
+  /** Set for plugins installed from a file signed by your team. */
+  signature?: string;
+}
+
+/** A `.siakap-plugin` file whose signature the backend has checked. */
+export interface SignedPlugin {
+  format: number;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  code: string;
+  signature: string;
 }
 
 export const pluginApi = {
@@ -22,6 +38,9 @@ export const pluginApi = {
   setOn: (on: boolean, password: string | null = null) => invoke<void>("plugins_set_on", { on, password }),
   save: (plugin: Plugin) => invoke<string>("plugin_save", { plugin }),
   remove: (id: string) => invoke<void>("plugin_delete", { id }),
+  setEnabled: (id: string, enabled: boolean) => invoke<void>("plugin_set_enabled", { id, enabled }),
+  readFile: (path: string) => invoke<SignedPlugin>("plugin_read_file", { path }),
+  installSigned: (file: SignedPlugin) => invoke<string>("plugin_install_signed", { file }),
 };
 
 const BASE = isWindows ? "http://siakapplugin.localhost/" : "siakapplugin://localhost/";
@@ -97,8 +116,9 @@ export async function loadPlugins(host: PluginHost) {
     toast("Started without plugins (Shift was held).", "info");
     return;
   }
-  const { on, plugins } = await pluginApi.list().catch(() => ({ on: false, plugins: [] as Plugin[] }));
-  if (!on) return;
+  // While the admin switch is off the backend lists (and serves) only signed plugins.
+  const { plugins } = await pluginApi.list().catch(() => ({ on: false, plugins: [] as Plugin[] }));
+  if (!plugins.some((p) => p.enabled)) return;
   const w = window as unknown as { siakap?: unknown };
   w.siakap ??= makeApi(host);
   if (!tapped) {

@@ -979,6 +979,30 @@ pub struct Plugin {
     pub name: String,
     pub code: String,
     pub enabled: bool,
+    /// Signed plugins (installed from a `.siakap-plugin` file) run without the
+    /// admin switch; these four come from the file and are what was signed.
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    pub signature: String,
+}
+
+impl Plugin {
+    /// Signed by a trusted key, and unchanged since.
+    pub fn signed_by(&self, keys: &[[u8; 32]]) -> bool {
+        !self.signature.is_empty() && crate::plugin_sign::verify(&self.as_signed(), keys).is_ok()
+    }
+    pub fn as_signed(&self) -> crate::plugin_sign::SignedPlugin {
+        crate::plugin_sign::SignedPlugin {
+            format: 1,
+            name: self.name.clone(),
+            version: self.version.clone(),
+            author: self.author.clone(),
+            description: self.description.clone(),
+            code: self.code.clone(),
+            signature: self.signature.clone(),
+        }
+    }
 }
 
 pub const MAX_PLUGINS: usize = 64;

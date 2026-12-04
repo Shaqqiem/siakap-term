@@ -21,6 +21,16 @@ security keys and building from source. For what's new in each version, see the 
   the terminal (PowerShell, cmd or a WSL distro) and choose a rail button, running it when Siakap starts, or both. It
   becomes a session in the *Developer* folder whose startup commands are your lines, typed into a new tab you can
   see. Right-click a rail button to edit it or remove it from the rail.
+- **Plugins from your team.** *Settings → Security → Plugins → Install plugin file...* opens a `.siakap-plugin` file.
+  Siakap checks it was signed by your team and not changed since, shows its name, version, author and description, and
+  installs it when you click Install. A plugin runs with full access to Siakap, so only install ones your team sent.
+  Switch a plugin off or remove it in the same place (it stops after a restart). Hold Shift while unlocking to start
+  without plugins.
+
+  To sign plugins (for whoever writes them): run `node scripts/plugin-sign.mjs keygen` once and keep the `.pem` file
+  private. Its public key goes into `TRUSTED_KEYS` in `core/src/plugin_sign.rs` for the next release. Start each
+  plugin with `// @name`, `// @version`, `// @author` and `// @description` lines, then run
+  `node scripts/plugin-sign.mjs sign plugin.js` and send the `.siakap-plugin` file it writes.
 - **Workspaces.** The switcher left of the tabs saves the current tab's split layout under a name and brings it back.
   Local panes (PowerShell, cmd, each WSL distro) start again by themselves; saved SSH sessions come back
   disconnected until you press R in each pane.

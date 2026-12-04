@@ -6,3 +6,6 @@ src-tauri/gen/
 
 # Local code graph (graphify)
 graphify-out/
+
+# Plugin signing keys: never commit
+*.pem
