@@ -49,6 +49,8 @@ export interface Session {
   jumpSession?: string | null;
   forwards?: Forward[];
   favorite?: boolean;
+  /** Shown as a button on the left rail. */
+  rail?: boolean;
   tags?: string[];
   environment?: string;
   color?: string;
@@ -129,6 +131,7 @@ export interface Settings {
   reviewAll: boolean;
   newMacroReview: boolean;
   startupMacrosEnabled: boolean;
+  devMode: boolean;
   startupTimeoutMs: number;
   macroSort: "manual" | "name";
   activation: "single" | "double";

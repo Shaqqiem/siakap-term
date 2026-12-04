@@ -390,6 +390,11 @@ export class Sidebar {
     return this.editSession(null, p.kind, p.serial, template, linked);
   }
 
+  /** Open the editor for a saved session (used by the rail buttons). */
+  edit(s: RedactedSession) {
+    return this.editSession(s, s.kind, s.serial);
+  }
+
   private async editSession(existing: RedactedSession | null, kind: Session["kind"], serial?: SerialConfig, template: Partial<Session> = {}, linked?: (s: RedactedSession) => void) {
     const s: Session = existing
       ? { ...existing, serial: existing.serial ?? DEFAULT_SERIAL }

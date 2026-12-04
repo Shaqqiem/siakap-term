@@ -60,6 +60,8 @@ pub struct Session {
     /// SSH: port forwards started with the connection.
     pub forwards: Vec<Forward>,
     pub favorite: bool,
+    /// Shown as a button on the left rail (made in developer mode).
+    pub rail: bool,
     pub tags: Vec<String>,
     pub environment: String,
     pub color: String,
@@ -179,6 +181,7 @@ impl Default for Session {
             jump_session: None,
             forwards: Vec::new(),
             favorite: false,
+            rail: false,
             tags: Vec::new(),
             environment: String::new(),
             color: String::new(),
@@ -422,6 +425,8 @@ pub struct Settings {
     pub new_macro_review: bool,
     /// Run sessions' startup commands after connecting.
     pub startup_macros_enabled: bool,
+    /// Developer mode: a rail button turns a pasted command into a button or a startup action.
+    pub dev_mode: bool,
     /// How long to wait for a ready prompt before skipping startup commands.
     pub startup_timeout_ms: u32,
     pub macro_sort: MacroSort,
@@ -635,6 +640,7 @@ impl Default for Settings {
             review_all: false,
             new_macro_review: false,
             startup_macros_enabled: true,
+            dev_mode: false,
             startup_timeout_ms: 10_000,
             macro_sort: MacroSort::Manual,
             activation: Activation::Single,

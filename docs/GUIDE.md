@@ -17,6 +17,10 @@ security keys and building from source. For what's new in each version, see the 
   It also holds *Quick SSH connect* (type `user@host` or `user@host:port`; nothing is saved, the host key is still
   checked), *Workspaces* and
   next/previous pane.
+- **Developer mode.** *Settings → General → Developer mode* adds a + button to the left rail. Paste a command, choose
+  the terminal (PowerShell, cmd or a WSL distro) and choose a rail button, running it when Siakap starts, or both. It
+  becomes a session in the *Developer* folder whose startup commands are your lines, typed into a new tab you can
+  see. Right-click a rail button to edit it or remove it from the rail.
 - **Workspaces.** The switcher left of the tabs saves the current tab's split layout under a name and brings it back.
   Local panes (PowerShell, cmd, each WSL distro) start again by themselves; saved SSH sessions come back
   disconnected until you press R in each pane.

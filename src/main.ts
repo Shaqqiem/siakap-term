@@ -9,7 +9,7 @@ import { actionFor, setCustomKeys } from "./keys";
 import "./looks.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, errorOf, messageOf, type KeyAvailability, type KeyDevice, type KeyOutcome, type KeyPresence, type Settings, type WslCheck } from "./api";
+import { api, errorOf, messageOf, type KeyAvailability, type KeyDevice, type KeyOutcome, type RedactedSession, type KeyPresence, type Settings, type WslCheck } from "./api";
 import { hydrateIcons, iconPackFor, iconVariant } from "./icons";
 import { installDiag } from "./diag";
 import { installEggs } from "./eggs";
@@ -30,6 +30,7 @@ import { TabManager, chooseShell, type Pane, type Slot, type Where } from "./tab
 import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpen, modal, promptDialog, showMenu, toast } from "./ui";
 import { icon } from "./icons";
 import { workspaceColour, workspaceSessions } from "./workspace";
+import { devAddDialog, renderRailButtons } from "./devmode";
 import { APP_VERSION, FIRST_SEEN, compareVersions, markSeen, pendingTour, readSeen, runTour, stepsSince, tourRunning, type TourStep } from "./tour";
 
 // Lets CSS adapt to the platform (e.g. macOS keeps its own window buttons).
@@ -175,6 +176,7 @@ function applySettings(s: Settings) {
   // Cheap (only looks for the programs); also catches usbipd-win or WSL installed later.
   window.setTimeout(() => void refreshKeyAvailability());
   tabs.applySettings(s);
+  $("btn-dev-add").classList.toggle("hidden", !s.devMode);
   const root = document.documentElement.style;
   root.setProperty("--term-bg", s.background);
   // Interface zoom applies to the app's own controls, never inside terminals.
@@ -1511,7 +1513,43 @@ window.addEventListener("keydown", (e) => {
 sidebar.onReload = () => {
   renderWelcome();
   tabs.refreshSlots();
+  renderRailButtons($("rail-custom"), sidebar.sessions, (ses) => sidebar.connectSession(ses, "newtab"), (ev, ses) =>
+    showMenu(ev, [
+      { label: "Open", action: () => sidebar.connectSession(ses, "newtab") },
+      { label: "Edit...", action: () => void sidebar.edit(ses) },
+      { label: "Remove from the rail", action: () => void setRail(ses, false) },
+    ]),
+  );
 };
+
+async function setRail(ses: RedactedSession, rail: boolean) {
+  try {
+    await api.sessionSave({ ...ses, rail }, null, false);
+    await sidebar.reload();
+  } catch (e) {
+    toast(messageOf(e), "error");
+  }
+}
+
+// Developer mode: paste a command, get a rail button and/or a start-up action.
+$("btn-dev-add").addEventListener("click", async () => {
+  const a = await devAddDialog(sidebar.shells, tabs.settings?.defaultShell || sidebar.shells[0]?.id || "");
+  if (!a) return;
+  try {
+    const base = { id: "", folder: "Developer", kind: "local" as const, host: "", port: 22, user: "", auth: "auto" as const, keyPath: "", postConnectMacro: null };
+    const id = await api.sessionSave(
+      { ...base, name: a.name, shell: a.shell, serial: { port: "", baud: 9600, dataBits: 8, parity: "none", stopBits: 1, flow: "none" }, startupScript: a.script, startupEnabled: true, startupDir: "", rail: a.rail },
+      null,
+      false,
+    );
+    if (a.startup) applySettings(await api.settingsSave({ ...(await api.settingsGet()), startupAction: "session", startupSession: id }));
+    await sidebar.reload();
+    toast(a.rail ? `Added "${a.name}" to the rail.` : `"${a.name}" will run when Siakap starts.`, "ok");
+    if (!(tabs.settings?.startupMacrosEnabled ?? true)) toast("Sessions' startup commands are turned off in Settings > Macros, so it won't type anything yet.", "info", 6000);
+  } catch (e) {
+    toast(messageOf(e), "error");
+  }
+});
 
 /** The command that changes folder, quoted for the shell the pane runs. */
 function cdCommand(pane: Pane, dir: string): string {

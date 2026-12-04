@@ -7,6 +7,10 @@ from this file.
 ## [Unreleased]
 
 ### Added
+- **Developer mode.** Turn it on in *Settings → General*, and a + button appears on the left rail. Paste a command
+  (one or more lines), pick the terminal it runs in (PowerShell, cmd or a WSL distro), and Siakap makes a rail button
+  for it, runs it each time Siakap starts, or both. It is saved as a session in a *Developer* folder, and the lines
+  are typed into a terminal you can see. Right-click a rail button to edit it or take it off the rail.
 - **Share now for security keys.** When a key isn't shared with WSL yet, the message has a *Share now* button. Windows
   asks for administrator rights for `usbipd bind` only, and Siakap then attaches the key. Nothing runs unless you agree.
 

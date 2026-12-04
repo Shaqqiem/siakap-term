@@ -863,6 +863,7 @@ export class SettingsPanel {
         : null,
       s.startupAction !== "nothing" ? this.choice("startupPanes", "Layout at start", "", [["1", "One pane"], ["2", "Two panes side by side"], ["4", "Four panes (2×2)"]], (v) => Number(v) as Settings["startupPanes"]) : null,
       this.choice("defaultShell", "New tabs open", "What + and Ctrl+Shift+T open. Right-click + to pick something else.", defaults.some(([v]) => v === s.defaultShell) ? defaults : [...defaults, [s.defaultShell, s.defaultShell]]),
+      this.toggle("devMode", "Developer mode", "Adds a + button to the left rail: paste a command to make a rail button for it, or run it when Siakap starts. The command is typed into a terminal you can see."),
       this.sub("Window"),
       this.toggle("startMaximized", "Start maximised"),
       this.toggle("confirmQuit", "Ask before closing the window while sessions are open"),

@@ -839,3 +839,9 @@ details.organise > summary .muted { font-weight: 400; }
 .ws-switch.none { color: var(--muted); }
 .menu-item .menu-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
 .menu-item .menu-hint { float: right; margin-left: 18px; color: var(--muted); font-family: var(--mono, monospace); font-size: 10.5px; }
+
+/* developer mode rail buttons */
+.rail-custom { display: flex; flex-direction: column; gap: 2px; }
+.rail-custom:empty { display: none; }
+.dev-add textarea { width: 100%; font-family: var(--mono, monospace); resize: vertical; }
+.dev-add .check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }

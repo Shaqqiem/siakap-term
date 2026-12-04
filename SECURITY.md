@@ -131,6 +131,11 @@ shared yet and you click **Share now**. Windows then shows its own administrator
 `usbipd bind --busid <BUSID>` (the bus id checked to be digits, a dash and dots), and nothing runs unless you agree.
 Siakap never elevates itself or anything else.
 
+**Developer mode** (off by default) turns a pasted command into a saved session. That session's startup commands
+are the pasted lines, the same as a session you set up by hand. They are typed into a terminal tab you can see, after
+a preview of exactly what will be typed and where. Developer mode adds no way to run programs hidden or outside a
+terminal, and the lines are stored in the encrypted vault like any other session.
+
 **Pasting.** Pasting text that contains line breaks shows you the text (which you can edit) and asks before sending
 it, whichever way you paste: right-click, the menu, `Ctrl+V` or `Ctrl+Shift+V`. Pasted text that is a single line is typed but not run, because
 nothing presses Enter for you. Right-click pastes by default (it copies instead when text is selected); turn it off
