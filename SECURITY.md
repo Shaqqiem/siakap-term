@@ -79,20 +79,32 @@ img-src 'self' data:; connect-src ipc: http://ipc.localhost
 ```
 
 `siakapplugin:` is the app's own protocol for in-house plugins. It serves a plugin only while the vault is unlocked
-and that plugin is switched on, and only if one of these holds:
+and that plugin is switched on. Plugins come in two levels:
 
-- The plugin is installed from a `.siakap-plugin` file signed with Ed25519 by a key built into Siakap
-  (`TRUSTED_KEYS` in `core/src/plugin_sign.rs`). The signature covers the name, version, author, description and
-  code. The backend checks it when the file is opened, again when it is installed, and again each time the code is
-  served, so a changed file, a file signed by another key, or code changed in the vault later is refused. A
-  copy of Siakap with no trusted keys installs no plugin files. The private signing key stays with the team that
-  signs; it is never in this repository.
-- The plugins were turned on with the maintainer password (checked by the backend, the same slow Argon2id as the
-  vault).
+- **Limited** (any plugin file, signed or not). It runs in a sandboxed frame (`sandbox="allow-scripts"`, so an opaque
+  origin, plus its own CSP `default-src 'none'` with scripts only from `siakapplugin:`). It can't read or change the
+  app window, navigate it, or make any network request. Backend calls from it are refused: the IPC needs the app's
+  origin, and the frame's is opaque. It can only ask the app, by message, to add up to 8 rail buttons, show a message
+  labelled with the plugin's name, receive app event names (no details), and type text into the focused terminal.
+  Control characters are stripped from that text, and text with a line break is shown to the user and typed only if
+  they confirm. Typed text can still run once the user presses Enter, so limited plugins should come from people you
+  trust.
+- **Full access** (`// @grant full`). It runs in the app window with everything the app can do. It needs one of:
+  - a `.siakap-plugin` file signed with Ed25519 by a key built into this build (`core/plugin-keys.txt`). The signature
+    covers the name, version, author, description, access level and code. The backend checks it when the file is
+    opened, when it is installed, and each time the code is served, so a changed file, a file signed by another key,
+    a changed access level, or code changed in the vault later is refused. The private signing key stays with whoever
+    signs (`~/.siakap/plugin-key.pem` by default, outside the project) and is never in this repository.
+  - the maintainer password, for plugins pasted in by the maintainer (checked by the backend, the same slow Argon2id as
+    the vault).
 
-Plugins run with the app's full access, so only install ones from your own team. Holding Shift while unlocking starts
-without them. Anyone who holds the signing key can make a plugin every copy of that build trusts; if it leaks, remove
-its public key and release a new version.
+An unsigned file can't replace a signed plugin. Holding Shift while unlocking starts without plugins. Anyone who holds a
+signing key can make full-access plugins that every copy of that build trusts; if a key leaks, remove its line from
+`core/plugin-keys.txt` and release a new version.
+
+What isn't verified: the sandbox was tested on Linux (WebKitGTK). On Windows, WebView2 also puts Tauri's IPC script
+into child frames, so a limited plugin may see `__TAURI_INTERNALS__`; its calls are still refused because they come
+from a non-app origin, and the frame's CSP blocks the request itself.
 
 Text from the vault is always inserted with `textContent`, never as HTML. The web view can't navigate away from the
 app's own pages (enforced by the backend), and it can't open new windows. Links that a program or server prints into

@@ -20,7 +20,8 @@ fn allowed_url(url: &tauri::Url) -> bool {
             Some("localhost") => cfg!(debug_assertions) && url.port() == Some(1420),
             _ => false,
         },
-        "about" => url.as_str() == "about:blank",
+        // about:srcdoc: limited plugins' sandboxed frames (see src/plugins.ts).
+        "about" => url.as_str() == "about:blank" || url.as_str() == "about:srcdoc",
         _ => false,
     }
 }
@@ -143,8 +144,8 @@ pub fn run() {
             use tauri::Manager;
             let st = ctx.app_handle().state::<state::AppState>();
             let r = tauri::http::Response::builder().header("Cache-Control", "no-store").header("Access-Control-Allow-Origin", "*");
-            match commands::plugin_code(&st, req.uri().path()) {
-                Some(code) => r.header("Content-Type", "text/javascript; charset=utf-8").body(code.into_bytes()),
+            match commands::plugin_file(&st, req.uri().path()) {
+                Some((kind, body)) => r.header("Content-Type", kind).body(body),
                 None => r.status(404).body(Vec::new()),
             }
             .unwrap_or_default()
@@ -361,6 +362,8 @@ mod tests {
         assert!(!ok("http://evil.localhost.example/"));
         assert!(!ok("file:///C:/Windows/win.ini"));
         assert!(!ok("javascript:alert(1)"));
+        assert!(ok("about:srcdoc"));
+        assert!(!ok("siakapplugin://localhost/sandbox/runtime.js"));
         assert_eq!(ok("http://localhost:1420/"), cfg!(debug_assertions));
     }
 }

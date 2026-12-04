@@ -1066,12 +1066,13 @@ export class SettingsPanel {
     ];
   }
 
-  /** Plugins signed by your team: install from a file, switch on/off, remove. */
+  /** Installed plugin files: install, switch on/off, remove. (Admin-pasted ones live in the admin panel.) */
   private plugins(): HTMLElement[] {
     const list = h("div", { class: "plugin-list" });
     const draw = async () => {
       const { plugins } = await pluginApi.list().catch(() => ({ plugins: [] as Plugin[] }));
-      const signed = plugins.filter((p) => p.signature);
+      const signed = plugins.filter((p) => p.grant !== "full" || p.signature);
+      const level = (p: { grant?: string }) => (p.grant === "full" ? "Full access, signed by your team" : "Limited");
       list.replaceChildren(
         ...(signed.length
           ? signed.map((p) => {
@@ -1096,7 +1097,7 @@ export class SettingsPanel {
                   toast(messageOf(e), "error");
                 }
               } }, "Remove");
-              return this.row(`${p.name} ${p.version ?? ""}`.trim(), [p.author && `By ${p.author}`, p.description].filter(Boolean).join(". "), h("div", { class: "plugin-actions" }, remove, sw));
+              return this.row(`${p.name} ${p.version ?? ""}`.trim(), [level(p), p.author && `by ${p.author}`, p.description].filter(Boolean).join(". "), h("div", { class: "plugin-actions" }, remove, sw));
             })
           : [h("p", { class: "muted small" }, "No plugins installed.")]),
       );
@@ -1110,7 +1111,10 @@ export class SettingsPanel {
         const body = h("div", {},
           h("p", {}, h("strong", {}, `${f.name} ${f.version}`), ` by ${f.author}`),
           f.description ? h("p", { class: "pre" }, f.description) : "",
-          h("p", { class: "muted small" }, "Signed by your team. A plugin runs inside Siakap with full access to your sessions and terminals. Hold Shift while unlocking to start without plugins."),
+          f.grant === "full"
+            ? h("p", { class: "plugin-level" }, h("strong", {}, "Full access. "), "Signed by your team. It runs inside Siakap and can use your sessions, saved passwords, terminals and files.")
+            : h("p", { class: "plugin-level" }, h("strong", {}, "Limited. "), `${f.signature ? "Signed by your team. " : "Not signed. "}It can add buttons, show messages and type into the focused terminal (it asks you before typing anything with a line break). It can't see your sessions, passwords or files.`),
+          h("p", { class: "muted small" }, "Only install plugins from people you trust. Hold Shift while unlocking to start without plugins."),
         );
         if (!(await confirmDialog("Install plugin", body, "Install"))) return;
         await pluginApi.installSigned(f);
@@ -1122,7 +1126,7 @@ export class SettingsPanel {
       }
     };
     return [
-      this.row("Install a plugin", "Opens a .siakap-plugin file. Only plugins signed by your team install; changed files are refused.", h("button", { type: "button", "data-f": "plugin-install", onclick: () => void install() }, "Install plugin file...")),
+      this.row("Install a plugin", "Opens a .siakap-plugin or .js file. Plugins that ask for full access must be signed by your team; changed files are refused.", h("button", { type: "button", "data-f": "plugin-install", onclick: () => void install() }, "Install plugin file...")),
       list,
     ];
   }

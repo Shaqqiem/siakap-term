@@ -1,0 +1,3 @@
+# Public keys trusted to sign Siakap plugins (one per line).
+# `node scripts/plugin-sign.mjs keygen` adds yours here; the next build trusts it.
+# Public keys are safe to commit. Never put a private key (.pem) here.

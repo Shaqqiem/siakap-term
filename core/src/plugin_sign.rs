@@ -1,7 +1,11 @@
-//! Signed plugin files (`.siakap-plugin`) for installing team plugins without
-//! the admin password. The file is JSON; `signature` is Ed25519 over
-//! [`message`], made with `scripts/plugin-sign.mjs`. Only keys built into the
-//! app ([`TRUSTED_KEYS`]) are accepted.
+//! Plugin files for installing team plugins without the admin password.
+//!
+//! - A plain `.js` file with userscript-style `// @name`, `@version`, `@author`,
+//!   `@description` lines installs as a *limited* plugin (sandboxed frame).
+//! - A `.siakap-plugin` file is JSON; `signature` is Ed25519 over [`message`],
+//!   made with `scripts/plugin-sign.mjs`. `"grant": "full"` (from `// @grant
+//!   full`) runs in the app window with full access and needs a signature by a
+//!   key built into the app (`core/plugin-keys.txt`).
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -10,10 +14,16 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 use crate::model::MAX_PLUGIN_CODE;
 
-/// Public keys (base64, 32 bytes) of the people allowed to sign plugins.
-/// shortcut: built in, so adding a signer needs a new release; move to a
-/// signed key list if signers change often.
-pub const TRUSTED_KEYS: &[&str] = &[];
+/// Public keys (base64, 32 bytes, one per line; `#` starts a comment) of the
+/// people allowed to sign plugins. `node scripts/plugin-sign.mjs keygen` adds
+/// yours, and the next build trusts it.
+/// shortcut: built in, so adding a signer needs a new build; move to a signed
+/// key list if signers change often.
+const TRUSTED_KEYS: &str = include_str!("../plugin-keys.txt");
+
+fn listed_keys() -> impl Iterator<Item = &'static str> {
+    TRUSTED_KEYS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,14 +34,21 @@ pub struct SignedPlugin {
     pub author: String,
     #[serde(default)]
     pub description: String,
+    /// "full" or empty (limited).
+    #[serde(default)]
+    pub grant: String,
     pub code: String,
+    /// Empty for an unsigned (limited only) plugin.
+    #[serde(default)]
     pub signature: String,
 }
+
+pub const GRANT_FULL: &str = "full";
 
 /// What is signed: a fixed prefix, then each field, separated by NUL (which
 /// no field may contain, so the split is unambiguous).
 pub fn message(p: &SignedPlugin) -> Result<Vec<u8>> {
-    let fields = [&p.name, &p.version, &p.author, &p.description, &p.code];
+    let fields = [&p.name, &p.version, &p.author, &p.description, &p.grant, &p.code];
     if fields.iter().any(|f| f.contains('\0')) {
         return Err(CoreError::invalid("The plugin file is damaged."));
     }
@@ -49,7 +66,7 @@ fn key_bytes(b64: &str) -> Option<[u8; 32]> {
 
 /// The built-in signers, plus (debug builds only) a test key from the environment.
 pub fn trusted_keys() -> Vec<[u8; 32]> {
-    let mut v: Vec<[u8; 32]> = TRUSTED_KEYS.iter().filter_map(|k| key_bytes(k)).collect();
+    let mut v: Vec<[u8; 32]> = listed_keys().filter_map(key_bytes).collect();
     if cfg!(debug_assertions) {
         if let Some(k) = std::env::var("SIAKAP_TEST_PLUGIN_KEY").ok().and_then(|k| key_bytes(&k)) {
             v.push(k);
@@ -58,18 +75,59 @@ pub fn trusted_keys() -> Vec<[u8; 32]> {
     v
 }
 
-/// Read a plugin file and check its fields and signature against `keys`.
+/// Read a plugin file (`.siakap-plugin` JSON, or a plain `.js` with header
+/// lines) and check its fields, plus its signature against `keys` when it asks
+/// for full access or carries one.
 pub fn parse_and_verify(text: &str, keys: &[[u8; 32]]) -> Result<SignedPlugin> {
     if text.len() > MAX_PLUGIN_CODE + 64 * 1024 {
         return Err(CoreError::invalid("The plugin file is too large."));
     }
-    let p: SignedPlugin = serde_json::from_str(text).map_err(|_| CoreError::invalid("This isn't a Siakap plugin file."))?;
-    if p.format != 1 {
-        return Err(CoreError::invalid("This plugin file needs a newer Siakap."));
-    }
+    let p = if text.trim_start().starts_with('{') {
+        let p: SignedPlugin = serde_json::from_str(text).map_err(|_| CoreError::invalid("This isn't a Siakap plugin file."))?;
+        if p.format != 1 {
+            return Err(CoreError::invalid("This plugin file needs a newer Siakap."));
+        }
+        p
+    } else {
+        from_js(text)
+    };
+    check(p, keys)
+}
+
+/// Check a plugin (fresh from a file, or round-tripped through the web view).
+pub fn check(p: SignedPlugin, keys: &[[u8; 32]]) -> Result<SignedPlugin> {
     check_fields(&p)?;
-    verify(&p, keys)?;
+    if p.grant != GRANT_FULL && !p.grant.is_empty() {
+        return Err(CoreError::invalid("The plugin asks for an access level this Siakap doesn't know."));
+    }
+    if p.grant == GRANT_FULL && p.signature.is_empty() {
+        return Err(CoreError::invalid("This plugin asks for full access, so it must be signed by your team. It was not installed."));
+    }
+    if !p.signature.is_empty() {
+        verify(&p, keys)?;
+    }
     Ok(p)
+}
+
+/// A plain plugin script: metadata from `// @key value` lines (first wins).
+fn from_js(code: &str) -> SignedPlugin {
+    let mut p = SignedPlugin { format: 1, name: String::new(), version: String::new(), author: String::new(), description: String::new(), grant: String::new(), code: code.to_owned(), signature: String::new() };
+    for line in code.lines() {
+        let Some(rest) = line.trim().strip_prefix("//").map(str::trim_start).and_then(|l| l.strip_prefix('@')) else { continue };
+        let (key, value) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(k, v)| (k, v.trim()));
+        let slot = match key {
+            "name" => &mut p.name,
+            "version" => &mut p.version,
+            "author" => &mut p.author,
+            "description" => &mut p.description,
+            "grant" => &mut p.grant,
+            _ => continue,
+        };
+        if slot.is_empty() {
+            *slot = value.to_owned();
+        }
+    }
+    p
 }
 
 fn check_fields(p: &SignedPlugin) -> Result<()> {
@@ -123,6 +181,7 @@ mod tests {
             version: "1.0".into(),
             author: "IT".into(),
             description: "Adds a button".into(),
+            grant: GRANT_FULL.into(),
             code: code.into(),
             signature: String::new(),
         };
@@ -151,14 +210,33 @@ mod tests {
 
     #[test]
     fn fields_cannot_shift_across_the_separator() {
-        let mut p = SignedPlugin { format: 1, name: "a\0b".into(), version: "1".into(), author: "x".into(), description: String::new(), code: String::new(), signature: String::new() };
+        let mut p = SignedPlugin { format: 1, name: "a\0b".into(), version: "1".into(), author: "x".into(), description: String::new(), grant: String::new(), code: String::new(), signature: String::new() };
         assert!(message(&p).is_err());
         p.name = "a".into();
         assert!(message(&p).is_ok());
     }
 
     #[test]
+    fn unsigned_plugins_are_limited_only() {
+        let js = "// @name Hello\n// @version 1.0\n// @author Me\nsiakap.toast('hi')";
+        let p = parse_and_verify(js, &[]).unwrap();
+        assert_eq!((p.name.as_str(), p.version.as_str(), p.author.as_str(), p.grant.as_str()), ("Hello", "1.0", "Me", ""));
+        // Asking for full access without a signature is refused, as is an unknown level.
+        assert!(parse_and_verify(&format!("// @grant full\n{js}"), &[[1u8; 32]]).is_err());
+        assert!(parse_and_verify(&format!("// @grant root\n{js}"), &[]).is_err());
+        // Missing metadata.
+        assert!(parse_and_verify("siakap.toast('hi')", &[]).is_err());
+        // Turning a signed full plugin limited (or back) breaks its signature.
+        let (text, key) = signed("x");
+        assert!(parse_and_verify(&text.replace("\"grant\":\"full\"", "\"grant\":\"\""), &[key]).is_err());
+        let unsigned = text.replace("\"grant\":\"full\"", "\"grant\":\"\"");
+        let unsigned = unsigned.split("\"signature\"").next().unwrap().trim_end_matches(',').to_owned() + "}";
+        assert_eq!(parse_and_verify(&unsigned, &[key]).unwrap().grant, "");
+    }
+
+    #[test]
     fn release_builds_trust_only_listed_keys() {
-        assert!(TRUSTED_KEYS.iter().all(|k| key_bytes(k).is_some()));
+        // A mistyped line in plugin-keys.txt fails the build's tests instead of being skipped.
+        assert!(listed_keys().all(|k| key_bytes(k).is_some()));
     }
 }

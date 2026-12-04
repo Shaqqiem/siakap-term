@@ -1,14 +1,17 @@
-// In-house plugins: scripts run in the app window with full access (like a
-// userscript). Either pasted in by the admin (needs the admin password), or
-// installed from a .siakap-plugin file signed by a key built into Siakap.
-// Each plugin is a classic <script> from the siakapplugin: protocol.
+// In-house plugins, like userscripts, served by the siakapplugin: protocol.
+// - Full access: a classic <script> in the app window. Pasted in by the admin
+//   (admin password), or installed from a file signed by a key built into Siakap.
+// - Limited: any installed plugin file without `// @grant full`. It runs in a
+//   sandboxed frame that can't reach the app or the backend, and can only ask
+//   for the few things handled in `fromFrame` below.
 
 import { invoke } from "@tauri-apps/api/core";
 import { api, messageOf } from "./api";
 import { kapiTap, type KapiEvent } from "./companion";
 import { icon } from "./icons";
 import { isWindows } from "./platform";
-import { $, h, toast } from "./ui";
+import { $, confirmDialog, h, toast } from "./ui";
+import type { TabManager } from "./tabs";
 
 export interface Plugin {
   id: string;
@@ -20,6 +23,8 @@ export interface Plugin {
   description?: string;
   /** Set for plugins installed from a file signed by your team. */
   signature?: string;
+  /** "full" (app window) or "" (limited, sandboxed). */
+  grant?: string;
 }
 
 /** A `.siakap-plugin` file whose signature the backend has checked. */
@@ -29,6 +34,7 @@ export interface SignedPlugin {
   version: string;
   author: string;
   description: string;
+  grant: string;
   code: string;
   signature: string;
 }
@@ -44,7 +50,8 @@ export const pluginApi = {
 };
 
 const BASE = isWindows ? "http://siakapplugin.localhost/" : "siakapplugin://localhost/";
-const loaded = new Map<string, string>(); // url → plugin name
+const loaded = new Map<string, string>(); // script url → plugin name (full access)
+const loadedIds = new Set<string>();
 let skipThisRun = false;
 
 /** Hold Shift while unlocking to start without plugins (if one breaks the app). */
@@ -73,19 +80,13 @@ function makeApi(host: PluginHost) {
     toast,
     /** Add a rail button. `before`: the id of a rail button to sit above, e.g. "btn-security-key". */
     addButton(opts: { label: string; icon?: string; title?: string; before?: string; onClick: () => unknown }) {
-      const b = h("button", { class: "plugin-btn", title: opts.title ?? opts.label, "aria-label": opts.title ?? opts.label }, icon(opts.icon ?? "play", 18), h("span", {}, opts.label));
-      b.addEventListener("click", () => {
+      return railButton(opts.label, opts.icon ?? "play", opts.title ?? opts.label, opts.before ?? "", () => {
         try {
           void Promise.resolve(opts.onClick()).catch((e) => toast(`${opts.label}: ${messageOf(e)}`, "error"));
         } catch (e) {
           toast(`${opts.label}: ${messageOf(e)}`, "error");
         }
       });
-      const before = opts.before ? document.getElementById(opts.before) : null;
-      const rail = document.querySelector(".rail")!;
-      if (before && before.parentElement === rail) rail.insertBefore(b, before);
-      else rail.insertBefore(b, $("btn-lock"));
-      return b;
     },
     /** Listen for app events: ready, unlock, connect, drop, running, ok, fail, touch, newkey, macroStart... */
     on(event: string, fn: (ev: KapiEvent | { e: "ready" }) => void) {
@@ -98,8 +99,63 @@ function makeApi(host: PluginHost) {
   };
 }
 
+/** Limited plugins: frame window → its plugin. */
+const frames = new Map<Window, { name: string; buttons: number; frame: HTMLIFrameElement }>();
+const MAX_BUTTONS = 8;
+const FRAME_CSP = `default-src 'none'; script-src ${BASE}sandbox/`;
+
+function railButton(label: string, iconName: string, title: string, before: string, onClick: () => void) {
+  const b = h("button", { class: "plugin-btn", title, "aria-label": title }, icon(iconName || "play", 18), h("span", {}, label));
+  b.addEventListener("click", onClick);
+  const at = before ? document.getElementById(before) : null;
+  const rail = document.querySelector(".rail")!;
+  if (at && at.parentElement === rail) rail.insertBefore(b, at);
+  else rail.insertBefore(b, $("btn-lock"));
+  return b;
+}
+
+/** A request from a limited plugin's frame. Everything in `m` is untrusted. */
+async function fromFrame(host: PluginHost, f: { name: string; buttons: number; frame: HTMLIFrameElement }, m: Record<string, unknown>) {
+  const str = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
+  if (m.op === "toast") {
+    const kind = m.kind === "ok" || m.kind === "error" ? m.kind : "info";
+    // Named, so a plugin can't pass itself off as Siakap.
+    toast(`${f.name}: ${str(m.text, 300)}`, kind);
+  } else if (m.op === "error") {
+    toast(`Plugin "${f.name}": ${str(m.message, 300)}`, "error", 8000);
+  } else if (m.op === "button") {
+    if (++f.buttons > MAX_BUTTONS) return;
+    const id = m.id;
+    const label = str(m.label, 12) || f.name.slice(0, 12);
+    const title = `${label}${m.title ? `: ${str(m.title, 80)}` : ""} (plugin ${f.name})`;
+    railButton(label, str(m.icon, 40), title, str(m.before, 40), () => f.frame.contentWindow?.postMessage({ op: "click", id }, "*"));
+  } else if (m.op === "type") {
+    // Tabs, line breaks and printable text only: no escape sequences.
+    const text = String(m.text ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").slice(0, 4096);
+    const tabs = host.tabs as TabManager;
+    const pane = tabs.focusedPane;
+    if (!text) return;
+    if (!pane) return void toast(`${f.name}: no terminal is focused.`, "info");
+    if (/[\r\n]/.test(text)) {
+      const body = h("div", {}, h("p", {}, `The plugin "${f.name}" wants to type this into the focused terminal. It may run when typed:`), h("pre", { class: "plugin-type-preview" }, text));
+      if (!(await confirmDialog("Plugin wants to type", body, "Type it"))) return;
+      if (tabs.focusedPane !== pane || pane.disposed) return;
+    }
+    pane.term.paste(text);
+  }
+}
+
+window.addEventListener("message", (e) => {
+  const f = e.source ? frames.get(e.source as Window) : undefined;
+  if (!f || !e.data || typeof e.data !== "object" || e.data.siakapPlugin !== 1) return;
+  void fromFrame(hostRef!, f, e.data as Record<string, unknown>);
+});
+let hostRef: PluginHost | null = null;
+
 let tapped = false;
 function emit(ev: KapiEvent | { e: "ready" }) {
+  // Limited plugins get the event's name only (its details may name hosts or sessions).
+  if (ev.e !== "ready") for (const [w] of frames) w.postMessage({ op: "event", e: ev.e }, "*");
   for (const l of listeners) {
     try {
       l(ev);
@@ -119,8 +175,7 @@ export async function loadPlugins(host: PluginHost) {
   // While the admin switch is off the backend lists (and serves) only signed plugins.
   const { plugins } = await pluginApi.list().catch(() => ({ on: false, plugins: [] as Plugin[] }));
   if (!plugins.some((p) => p.enabled)) return;
-  const w = window as unknown as { siakap?: unknown };
-  w.siakap ??= makeApi(host);
+  hostRef = host;
   if (!tapped) {
     tapped = true;
     kapiTap(emit);
@@ -138,9 +193,26 @@ export async function loadPlugins(host: PluginHost) {
       true,
     );
   }
-  for (const p of plugins.filter((x) => x.enabled)) {
+  for (const p of plugins.filter((x) => x.enabled && x.grant !== "full")) {
+    if (loadedIds.has(p.id)) continue;
+    loadedIds.add(p.id);
+    // Opaque origin (no allow-same-origin): no access to this window, and the
+    // backend refuses its calls. Its own CSP also blocks every request.
+    const srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script src="${BASE}sandbox/runtime.js"></script><script src="${BASE}sandbox/${p.id}.js"></script>`;
+    const frame = h("iframe", { sandbox: "allow-scripts", srcdoc, class: "plugin-frame", "aria-hidden": "true", tabindex: "-1", "data-plugin": p.name }) as HTMLIFrameElement;
+    frame.addEventListener("load", () => {
+      frame.contentWindow?.postMessage({ op: "init", version: host.version }, "*");
+      frame.contentWindow?.postMessage({ op: "event", e: "ready" }, "*");
+    });
+    document.body.append(frame);
+    frames.set(frame.contentWindow!, { name: p.name, buttons: 0, frame });
+  }
+  const full = plugins.filter((x) => x.enabled && x.grant === "full");
+  if (full.length) (window as unknown as { siakap?: unknown }).siakap ??= makeApi(host);
+  for (const p of full) {
     const url = `${BASE}${p.id}.js`;
-    if (loaded.has(url)) continue;
+    if (loadedIds.has(p.id)) continue;
+    loadedIds.add(p.id);
     loaded.set(url, p.name);
     await new Promise<void>((done) => {
       const s = h("script", { src: url, crossorigin: "anonymous", "data-plugin": p.name });
@@ -156,4 +228,4 @@ export async function loadPlugins(host: PluginHost) {
 }
 
 /** Plugins that were loaded this run (turning one off needs a restart). */
-export const isLoaded = (id: string) => loaded.has(`${BASE}${id}.js`);
+export const isLoaded = (id: string) => loadedIds.has(id);

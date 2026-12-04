@@ -675,7 +675,7 @@ fn dialog_for(app: &tauri::AppHandle, purpose: &str) -> Res<tauri_plugin_dialog:
         "image" => d
             .set_title("Choose a wallpaper picture")
             .add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp"]),
-        "plugin" => d.set_title("Install a plugin").add_filter("Siakap plugin", &["siakap-plugin"]),
+        "plugin" => d.set_title("Install a plugin").add_filter("Siakap plugin", &["siakap-plugin", "js"]),
         "theme" => d.set_title("Colour theme").add_filter("Theme (JSON)", &["json"]).add_filter("All files", &["*"]),
         _ => return Err(CoreError::invalid("unknown dialog")),
     })
@@ -2262,18 +2262,23 @@ pub struct PluginList {
 pub fn plugins_list(st: State<'_, AppState>) -> Res<PluginList> {
     let v = st.vault();
     let d = v.data()?;
-    // While the admin switch is off, only signed (team) plugins are listed.
-    let plugins = d.plugins.iter().filter(|p| d.plugins_on || !p.signature.is_empty()).cloned().collect();
+    // While the admin switch is off, admin-pasted plugins are hidden.
+    let plugins = d.plugins.iter().filter(|p| d.plugins_on || !admin_only(p)).cloned().collect();
     Ok(PluginList { on: d.plugins_on, plugins })
 }
 
-/// Switch one plugin on or off: any signed plugin, or any plugin while the admin switch is on.
+/// Pasted in through the admin panel: full access and no signature.
+fn admin_only(p: &siakap_core::model::Plugin) -> bool {
+    p.full() && p.signature.is_empty()
+}
+
+/// Switch one plugin on or off: any installed plugin, or any plugin while the admin switch is on.
 #[tauri::command]
 pub fn plugin_set_enabled(st: State<'_, AppState>, id: String, enabled: bool) -> Res<()> {
     st.vault().update(|d| {
         let on = d.plugins_on;
         let p = d.plugins.iter_mut().find(|p| p.id == id).ok_or_else(|| CoreError::not_found("plugin"))?;
-        if !on && p.signature.is_empty() {
+        if !on && admin_only(p) {
             return Err(CoreError::invalid("Plugins are off."));
         }
         p.enabled = enabled;
@@ -2281,7 +2286,7 @@ pub fn plugin_set_enabled(st: State<'_, AppState>, id: String, enabled: bool) ->
     })
 }
 
-/// Read a `.siakap-plugin` file picked in the open dialog and check its signature.
+/// Read a `.siakap-plugin` or `.js` file picked in the open dialog and check it.
 #[tauri::command]
 pub async fn plugin_read_file(st: State<'_, AppState>, path: String) -> Res<siakap_core::plugin_sign::SignedPlugin> {
     st.ensure_unlocked()?;
@@ -2293,18 +2298,22 @@ pub async fn plugin_read_file(st: State<'_, AppState>, path: String) -> Res<siak
     siakap_core::plugin_sign::parse_and_verify(&text, &siakap_core::plugin_sign::trusted_keys())
 }
 
-/// Install (or update) a signed plugin. The signature is checked again here,
-/// so the web view can't change anything between showing it and installing it.
+/// Install (or update) a plugin file. It is checked again here (signature
+/// included), so the web view can't change anything between showing it and
+/// installing it.
 #[tauri::command]
 pub fn plugin_install_signed(st: State<'_, AppState>, file: siakap_core::plugin_sign::SignedPlugin) -> Res<String> {
     use siakap_core::model::{Plugin, MAX_PLUGINS};
-    let text = serde_json::to_string(&file)?;
-    let f = siakap_core::plugin_sign::parse_and_verify(&text, &siakap_core::plugin_sign::trusted_keys())?;
+    let f = siakap_core::plugin_sign::check(file, &siakap_core::plugin_sign::trusted_keys())?;
     st.vault().update(|d| {
-        // Same name and author: an update of that plugin.
-        if let Some(p) = d.plugins.iter_mut().find(|p| p.name == f.name && p.author == f.author && !p.signature.is_empty()) {
+        // Same name and author: an update of that plugin (never of an admin-pasted one).
+        if let Some(p) = d.plugins.iter_mut().find(|p| p.name == f.name && p.author == f.author && !admin_only(p)) {
+            if !p.signature.is_empty() && f.signature.is_empty() {
+                return Err(CoreError::invalid("An unsigned file can't replace a plugin signed by your team. Remove that plugin first."));
+            }
             p.version = f.version;
             p.description = f.description;
+            p.grant = f.grant;
             p.code = f.code;
             p.signature = f.signature;
             p.enabled = true;
@@ -2323,6 +2332,7 @@ pub fn plugin_install_signed(st: State<'_, AppState>, file: siakap_core::plugin_
             author: f.author,
             description: f.description,
             signature: f.signature,
+            grant: f.grant,
         });
         Ok(id)
     })
@@ -2365,13 +2375,14 @@ pub fn plugin_save(st: State<'_, AppState>, plugin: siakap_core::model::Plugin) 
             p.name = name;
             p.code = plugin.code;
             p.enabled = plugin.enabled;
+            p.grant = siakap_core::plugin_sign::GRANT_FULL.into();
             return Ok(p.id.clone());
         }
         if d.plugins.len() >= MAX_PLUGINS {
             return Err(CoreError::invalid("At most 64 plugins can be saved."));
         }
         let id = new_id();
-        d.plugins.push(siakap_core::model::Plugin { id: id.clone(), name, code: plugin.code, enabled: plugin.enabled, ..Default::default() });
+        d.plugins.push(siakap_core::model::Plugin { id: id.clone(), name, code: plugin.code, enabled: plugin.enabled, grant: siakap_core::plugin_sign::GRANT_FULL.into(), ..Default::default() });
         Ok(id)
     })
 }
@@ -2384,13 +2395,28 @@ pub fn plugin_delete(st: State<'_, AppState>, id: String) -> Res<()> {
     })
 }
 
-/// The code the siakapplugin: protocol serves for `/<id>.js`: only while the
-/// vault is unlocked and that plugin is enabled, and either the admin switch is
-/// on or the plugin is still signed by a trusted key.
-pub fn plugin_code(st: &AppState, path: &str) -> Option<String> {
-    let id = path.trim_start_matches('/').strip_suffix(".js")?;
+/// What the siakapplugin: protocol serves, only while the vault is unlocked:
+/// - `/<id>.js`: a full-access plugin for the app window, if enabled and either
+///   the admin switch is on or it is still signed by a trusted key.
+/// - `/sandbox/runtime.js` and `/sandbox/<id>.js`: a limited plugin's code,
+///   loaded in a sandboxed frame that can't reach the backend.
+pub fn plugin_file(st: &AppState, path: &str) -> Option<(&'static str, Vec<u8>)> {
+    const JS: &str = "text/javascript; charset=utf-8";
+    let path = path.trim_start_matches('/');
+    if path == "sandbox/runtime.js" {
+        return Some((JS, include_bytes!("../plugin-sandbox.js").to_vec()));
+    }
+    let (sandbox, file) = match path.strip_prefix("sandbox/") {
+        Some(f) => (true, f),
+        None => (false, path),
+    };
+    let id = file.strip_suffix(".js")?;
     let v = st.vault();
     let d = v.data().ok()?;
     let p = d.plugins.iter().find(|p| p.id == id && p.enabled)?;
-    (d.plugins_on || p.signed_by(&siakap_core::plugin_sign::trusted_keys())).then(|| p.code.clone())
+    let ok = if sandbox { !p.full() } else { p.full() && (d.plugins_on || p.signed_by(&siakap_core::plugin_sign::trusted_keys())) };
+    if !ok {
+        return None;
+    }
+    Some((JS, p.code.clone().into_bytes()))
 }

@@ -985,9 +985,15 @@ pub struct Plugin {
     pub author: String,
     pub description: String,
     pub signature: String,
+    /// "full": runs in the app window with full access (admin-pasted, or signed
+    /// by a trusted key). Empty: limited, runs in a sandboxed frame.
+    pub grant: String,
 }
 
 impl Plugin {
+    pub fn full(&self) -> bool {
+        self.grant == crate::plugin_sign::GRANT_FULL
+    }
     /// Signed by a trusted key, and unchanged since.
     pub fn signed_by(&self, keys: &[[u8; 32]]) -> bool {
         !self.signature.is_empty() && crate::plugin_sign::verify(&self.as_signed(), keys).is_ok()
@@ -999,6 +1005,7 @@ impl Plugin {
             version: self.version.clone(),
             author: self.author.clone(),
             description: self.description.clone(),
+            grant: self.grant.clone(),
             code: self.code.clone(),
             signature: self.signature.clone(),
         }
