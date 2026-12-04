@@ -124,6 +124,7 @@ settingsPanel.onMacroReview = async (review) => {
   await sidebar.reload();
   void settingsPanel.render(true);
 };
+settingsPanel.onImportBackup = () => void sidebar.macroPanel.importBackup().then(() => settingsPanel.render());
 settingsPanel.onDeleteAll = (kind) => void sidebar.deleteAll(kind).then(() => settingsPanel.render());
 /** The fishing game, in its own tab. */
 function openFishing() {
@@ -159,6 +160,8 @@ function applySettings(s: Settings) {
   app.toggle("tabs-compact", s.tabWidth === "compact");
   app.toggle("tabs-wide", s.tabWidth === "wide");
   app.toggle("tab-close-hover", !!s.tabCloseOnHover);
+  app.toggle("no-tab-badges", s.tabBadges === false);
+  app.toggle("no-status-bar", s.statusBar === false);
   if (shownHidden !== s.sftpShowHidden) {
     shownHidden = s.sftpShowHidden;
     void sftp.refresh();
@@ -397,7 +400,7 @@ const ALL_STEPS: TourStep[] = [
   {
     since: "0.2.0",
     title: "Choose what opens at start",
-    text: "Here in Settings, under Startup, tabs and window, pick a terminal (for example your WSL distro) or a saved session, in one, two or four panes.",
+    text: "Here in Settings, under General, pick a terminal (for example your WSL distro) or a saved session, in one, two or four panes.",
     target: "#set-startup",
     before: () => openSettings("startup"),
   },
@@ -480,28 +483,28 @@ const ALL_STEPS: TourStep[] = [
   {
     since: "0.9.7",
     title: "Run macros straight away",
-    text: "Imported macros show their whole command before they run. To skip that, use Settings > Macros > Run all without editing, or right-click a folder > Run these without editing. When importing your own file, tick This is my own file.",
+    text: "Imported macros show their whole command before they run. To skip that, use Settings > Shortcuts > Macros > Run all without editing, or right-click a folder > Run these without editing. When importing your own file, tick This is my own file.",
     target: "#set-macros",
     before: () => openSettings("macros"),
   },
   {
     since: "0.9.6",
     title: "Delete many at once",
-    text: "Settings > Sessions and Settings > Macros can delete everything (after an optional backup and typing the number), and right-clicking a folder deletes it with what's inside.",
+    text: "Settings > Backup > Sessions and Settings > Shortcuts > Macros can delete everything (after an optional backup and typing the number), and right-clicking a folder deletes it with what's inside.",
     target: "#set-sessions",
     before: () => openSettings("sessions"),
   },
   {
     since: "0.9.5",
     title: "Fishing (Beta)",
-    text: "Take a break: Settings > Sound and effects > Games > Play opens a little fishing game in its own tab. Hold to cast, strike when a fish bites, and reel in without snapping the line. Look out for the golden siakap.",
+    text: "Take a break: Settings > Appearance > Sound and effects > Games > Play opens a little fishing game in its own tab. Hold to cast, strike when a fish bites, and reel in without snapping the line. Look out for the golden siakap.",
     target: "#set-sound",
     before: () => openSettings("sound"),
   },
   {
     since: "0.9.3",
     title: "Touch alerts for a key in WSL",
-    text: "When your security key is attached to WSL and something there waits for a touch, Siakap now says Touch your security key (and sends a Windows notification if Siakap is in the background). Turn it off under Settings > Security key notices.",
+    text: "When your security key is attached to WSL and something there waits for a touch, Siakap now says Touch your security key (and sends a Windows notification if Siakap is in the background). Turn it off under Settings > Security.",
     target: "#btn-security-key",
   },
   {
@@ -559,15 +562,15 @@ const ALL_STEPS: TourStep[] = [
     since: "0.8.0",
     title: "Wallpapers and a see-through window",
     text: "Under Appearance, give the app and the terminal their own wallpaper: a colour, your own picture, or see-through to your desktop. Each style has its own default, and Glass shows your desktop through the window.",
-    target: "#set-appearance",
-    before: () => openSettings("appearance"),
+    target: "#set-style",
+    before: () => openSettings("style"),
   },
   {
     since: "0.7.5",
     title: "Pick a style and how things move",
     text: "Choose how Siakap looks: Standard, Glass, Material, Fluent, Dot matrix, Retro or Minimal. Then pick the animations: Fluid, Bouncy, Slide, Subtle or Off.",
-    target: "#set-appearance",
-    before: () => openSettings("appearance"),
+    target: "#set-style",
+    before: () => openSettings("style"),
   },
   {
     since: "0.7.5",

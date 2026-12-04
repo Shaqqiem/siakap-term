@@ -592,6 +592,17 @@ pub struct Settings {
     pub screensaver_minutes: u32,
     /// Welcome splash when Siakap starts.
     pub splash: bool,
+    // ---- layout (0.13.0)
+    /// SSH / SERIAL badge on tabs.
+    pub tab_badges: bool,
+    /// Connection bar under an SSH terminal (user@host and cipher).
+    pub status_bar: bool,
+    /// Settings categories: "left" or "top".
+    pub settings_menu: String,
+    /// Tab strip: "top", "bottom", "left" or "right".
+    pub tabs_position: String,
+    /// Rail and side panel: "left" or "right".
+    pub side_panel: String,
 }
 
 impl Default for Settings {
@@ -701,6 +712,11 @@ impl Default for Settings {
             theme_icon: true,
             screensaver_minutes: 10,
             splash: true,
+            tab_badges: true,
+            status_bar: true,
+            settings_menu: "left".into(),
+            tabs_position: "top".into(),
+            side_panel: "left".into(),
         }
     }
 }
@@ -790,6 +806,9 @@ impl Settings {
             }
         };
         pick(&mut self.tab_width, &["compact", "normal", "wide"], "normal");
+        pick(&mut self.settings_menu, &["left", "top"], "left");
+        pick(&mut self.tabs_position, &["top", "bottom", "left", "right"], "top");
+        pick(&mut self.side_panel, &["left", "right"], "left");
         pick(&mut self.ui_style, &["standard", "glass", "material", "fluent", "dot", "retro", "minimal"], "standard");
         pick(&mut self.animations, &["fluid", "bouncy", "slide", "subtle", "off"], "fluid");
         pick(&mut self.wallpaper, &["style", "color", "image", "desktop"], "style");
@@ -1233,6 +1252,8 @@ mod tests {
         assert_eq!(clean_warning("   ", "danger"), (String::new(), String::new()));
         assert_eq!(clean_warning(&"x".repeat(400), "danger").0.len(), 300);
         assert_eq!(Settings { startup_panes: 4, ..Default::default() }.sanitized().startup_panes, 4);
+        let l = Settings { tabs_position: "diagonal".into(), side_panel: "top".into(), settings_menu: "right".into(), ..Default::default() }.sanitized();
+        assert_eq!((l.tabs_position.as_str(), l.side_panel.as_str(), l.settings_menu.as_str()), ("top", "left", "left"));
         let mut kb = BTreeMap::new();
         kb.insert("newTab".to_string(), "Alt+T".to_string());
         kb.insert("zoomIn".to_string(), String::new());

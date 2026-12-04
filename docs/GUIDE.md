@@ -16,7 +16,7 @@ security keys and building from source. For what's new in each version, see the 
 - **Commands.** Click *Commands* (top right) to search saved sessions, splits, panes and settings, then press Enter.
   It also holds *Quick SSH connect* (type `user@host` or `user@host:port`; nothing is saved, the host key is still
   checked), *Workspaces* (save a split layout and bring it back later, disconnected until you connect each pane) and
-  next/previous pane. You can give it a shortcut in Settings → Keyboard shortcuts.
+  next/previous pane. You can give it a shortcut in Settings → Shortcuts.
 - **Favorites, tags and colours.** In the session editor's *Organise* section, star a session, give it tags, an
   environment such as Production (shown as a tag, Production in red) and a colour. The star beside search shows only
   favourites, and search finds tags and environments too.
@@ -52,7 +52,7 @@ security keys and building from source. For what's new in each version, see the 
   MobaXterm. Ports are detected automatically (plug in a USB console cable and it shows up), the speed is picked
   from a dropdown (9600 by default, up to 921600, or a custom rate), and data bits, parity, stop bits and flow
   control can be changed. `Ctrl+Shift+B` sends a break for password recovery. Pastes and macros are paced to the
-  port's speed with a short pause after each line, so long pastes aren't cut off (Settings > Connections).
+  port's speed with a short pause after each line, so long pastes aren't cut off (Settings > Connections > Serial and SFTP).
 - **SFTP.** The side panel follows whichever SSH tab is focused and reuses its connection. Browse, create folders,
   rename, delete, download and upload with the native file dialogs, or drag files onto the panel. Whole folders
   upload, download and delete too (links inside are never followed). Transfers stream in
@@ -176,17 +176,17 @@ master password**.
 | Move a tab | Drag it left or right. Right-click a tab to rename, duplicate or close tabs |
 | Switch tabs | `Ctrl+Tab` and `Ctrl+Shift+Tab` |
 | Zoom | `Ctrl` and `+` / `-`, or `Ctrl` and the mouse wheel, zoom the terminal you're in; `Ctrl+0` resets it |
-| Shortcuts | Every keyboard shortcut can be changed (or turned off) in Settings → Keyboard shortcuts |
-| Copy and paste | Right-click pastes; with text selected, right-click copies it. Shift+right-click for the menu. Also `Ctrl+C` (copies when text is selected; otherwise it still stops the program) and `Ctrl+V`, or `Ctrl+Shift+C` and `Ctrl+Shift+V`. Mouse options are in *Settings → Mouse and clipboard*, keys in *Settings → Keyboard shortcuts* |
+| Shortcuts | Every keyboard shortcut can be changed (or turned off) in Settings → Shortcuts |
+| Copy and paste | Right-click pastes; with text selected, right-click copies it. Shift+right-click for the menu. Also `Ctrl+C` (copies when text is selected; otherwise it still stops the program) and `Ctrl+V`, or `Ctrl+Shift+C` and `Ctrl+Shift+V`. Mouse options are in *Settings → Terminal → Mouse and clipboard*, keys in *Settings → Shortcuts* |
 | Organise sessions | The folder button makes a folder; drag sessions onto it. Right-click a session or folder for more. Click a folder to collapse it |
 | Save what's on screen | Right-click a tab, or Shift+right-click in the terminal → *Save output to file...* (scrollback included, as plain text) |
-| Log a session | Same menus → *Log to file...*; a red REC badge shows while it records. *Settings → Session logs* can log every terminal automatically into a folder you choose |
-| Settings | The gear in the left rail opens Settings as its own tab: Appearance, Terminal, Startup/tabs/window, Connections, Mouse and clipboard, Macros, Files and logs, Security, Trusted servers, Keyboard shortcuts and About, with a search box. Changes save as you make them. The version is shown at the top |
-| Change the look | *Settings → Appearance*: pick a theme from the gallery, customise every colour (including the 16 terminal colours and the app's accent), save your own themes, and import or export them. Windows Terminal colour schemes can be imported directly |
+| Log a session | Same menus → *Log to file...*; a red REC badge shows while it records. *Settings → Terminal → Session logs* can log every terminal automatically into a folder you choose |
+| Settings | The gear in the left rail opens Settings as its own tab, in eight categories: General, Terminal, Connections, Appearance, Shortcuts, Security, Backup and About. The search box looks through all of them, shows how many settings match in each category and highlights the words; Esc clears it. The categories sit on the left, or on top (*Appearance → Interface → Settings menu*). Changes save as you make them |
+| Change the look | *Settings → Appearance*: a live preview and your themes are at the top; *All themes* shows every one. Pick a theme from the gallery, customise every colour (including the 16 terminal colours and the app's accent), save your own themes, and import or export them. Windows Terminal colour schemes can be imported directly |
 | Touchscreen | Swipe a terminal to scroll (flick to go faster; works in `less` and `vim` too), tap to type, pinch to zoom its text. In the Sessions and Macros lists, swipe to scroll and press and hold to drag |
-| Sounds and effects | *Settings → Sound and effects*: a chime when a tab finishes a long command (adjustable threshold), soft interface sounds, volume, the pixel-siakap screensaver and the welcome splash |
+| Sounds and effects | *Settings → Appearance → Sound and effects*: a chime when a tab finishes a long command (adjustable threshold), soft interface sounds, volume, the pixel-siakap screensaver and the welcome splash |
 | Undo a setting | **Undo** (or `Ctrl+Z`) and **Revert all** at the bottom left of Settings |
-| Change the font | *Settings → Terminal → Font* lists the fonts installed on your PC, fixed-width ones first. Line spacing, cursor shape and blinking, history length and the terminal bell are there too |
+| Change the font | *Settings → Appearance → Text and cursor* lists the fonts installed on your PC, fixed-width ones first, with line spacing and cursor shape and blinking. History length and the terminal bell are under *Settings → Terminal* |
 | Stop a running macro | `Esc`, or the Stop button in the macro bar |
 | Hide the side panel | Click the active icon in the left rail, or double-click the panel edge |
 
@@ -256,7 +256,7 @@ shows what's new since the version you last used. Replay it any time from **Sett
 
 ### Startup
 
-Under Settings > Startup and tabs you can choose what opens when Siakap starts:
+Under Settings > General you can choose what opens when Siakap starts:
 
 - **When Siakap starts:** nothing, a local shell, or one of your saved sessions.
 - **Layout:** one pane, two side by side, or a 2×2 grid of that shell or session.

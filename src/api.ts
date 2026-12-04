@@ -152,6 +152,11 @@ export interface Settings {
   confirmCloseTab: boolean;
   uiScale: number;
   railLabels: boolean;
+  tabBadges: boolean;
+  statusBar: boolean;
+  settingsMenu: "left" | "top";
+  tabsPosition: "top" | "bottom" | "left" | "right";
+  sidePanel: "left" | "right";
   tabWidth: "compact" | "normal" | "wide";
   uiStyle: UiStyle;
   animations: AnimStyle;

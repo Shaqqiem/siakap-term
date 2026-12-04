@@ -21,6 +21,7 @@ import { version as APP_VERSION } from "../package.json";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ACTIONS, comboLabel, comboOf, keysFor, stealsFromTerminal, usableCombo, usedBy, type ActionId } from "./keys";
 import { pickAnimation } from "./anim/index";
+import { SCRAMBLED_NOTE, exportBackup } from "./bulk";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -29,6 +30,15 @@ interface Section {
   title: string;
   icon: string;
   build: () => (HTMLElement | null)[];
+  /** Spans both columns. */
+  wide?: boolean;
+}
+
+interface Category {
+  id: string;
+  title: string;
+  icon: string;
+  sections: Section[];
 }
 
 type Opt = [string, string];
@@ -99,6 +109,10 @@ export class SettingsPanel {
 
   /** Set by main.ts: the vault's password mode changed. */
   onPasswordModeChanged?: () => void;
+  /** Set by main.ts: import a backup (same flow as the Macros panel). */
+  onImportBackup?: () => void;
+  /** The category shown when not searching. */
+  private category = "general";
   /** Set by main.ts: show a section (used by the tour). */
   show(section: string) {
     this.scrollTo = section;
@@ -248,69 +262,119 @@ export class SettingsPanel {
     const scroller = el.querySelector(".settings-body") as HTMLElement | null;
     const top = keepScroll && scroller ? scroller.scrollTop : 0;
 
-    const sections: Section[] = [
-      { id: "appearance", title: "Appearance", icon: "palette", build: () => this.appearance() },
-      { id: "terminal", title: "Terminal", icon: "terminal", build: () => this.terminal() },
-      { id: "startup", title: "Startup, tabs and window", icon: "play", build: () => this.startup(shells, sessions) },
-      { id: "connections", title: "Connections", icon: "remote", build: () => this.connections() },
-      { id: "mouse", title: "Mouse and clipboard", icon: "paste", build: () => this.mouse() },
-      { id: "sound", title: "Sound and effects", icon: "sound", build: () => this.sound() },
-      { id: "sessions", title: "Sessions", icon: "sessions", build: () => this.sessionsSection(sessions.length) },
-      { id: "macros", title: "Macros", icon: "macros", build: () => this.macros() },
-      { id: "logs", title: "Files and session logs", icon: "file", build: () => this.logs() },
-      { id: "security", title: "Security", icon: "lock", build: () => this.security(vs) },
-      { id: "hosts", title: `Trusted servers (${hosts.length})`, icon: "shield", build: () => this.hosts(hosts) },
-      { id: "keys", title: "Keyboard shortcuts", icon: "keyboard", build: () => this.shortcuts() },
-      { id: "about", title: "About", icon: "logo", build: () => this.about() },
+    const categories: Category[] = [
+      { id: "general", title: "General", icon: "settings", sections: [
+        { id: "startup", title: "Startup and window", icon: "play", build: () => this.startup(shells, sessions) },
+        { id: "tabs", title: "Tabs", icon: "grid", build: () => this.tabRows() },
+      ] },
+      { id: "terminal", title: "Terminal", icon: "terminal", sections: [
+        { id: "terminal", title: "Scrolling and bell", icon: "terminal", build: () => this.terminal() },
+        { id: "mouse", title: "Mouse and clipboard", icon: "paste", build: () => this.mouse() },
+        { id: "logs", title: "Session logs", icon: "file", build: () => this.logs() },
+      ] },
+      { id: "connections", title: "Connections", icon: "remote", sections: [
+        { id: "connections", title: "SSH", icon: "remote", build: () => this.connections() },
+        { id: "serial", title: "Serial and SFTP", icon: "terminal", build: () => this.serialRows() },
+      ] },
+      { id: "appearance", title: "Appearance", icon: "palette", sections: [
+        { id: "appearance", title: "Theme", icon: "palette", build: () => this.appearance(), wide: true },
+        { id: "text", title: "Text and cursor", icon: "terminal", build: () => this.textAndCursor() },
+        { id: "interface", title: "Interface", icon: "grid", build: () => this.interfaceRows() },
+        { id: "style", title: "Style and motion", icon: "palette", build: () => this.styleAndMotion(), wide: true },
+        { id: "sound", title: "Sound and effects", icon: "sound", build: () => this.sound() },
+      ] },
+      { id: "shortcuts", title: "Shortcuts", icon: "keyboard", sections: [
+        { id: "keys", title: "Keyboard shortcuts", icon: "keyboard", build: () => this.shortcuts(), wide: true },
+        { id: "macros", title: "Macros", icon: "macros", build: () => this.macros() },
+      ] },
+      { id: "security", title: "Security", icon: "lock", sections: [
+        { id: "security", title: "Vault and security key", icon: "lock", build: () => this.security(vs) },
+        { id: "hosts", title: `Trusted servers (${hosts.length})`, icon: "shield", build: () => this.hosts(hosts) },
+      ] },
+      { id: "backup", title: "Backup", icon: "export", sections: [
+        { id: "backup", title: "Export and restore", icon: "export", build: () => this.backup() },
+        { id: "sessions", title: "Sessions", icon: "sessions", build: () => this.sessionsSection(sessions.length) },
+      ] },
+      { id: "about", title: "About", icon: "logo", sections: [
+        { id: "about", title: "About", icon: "logo", build: () => this.about() },
+      ] },
     ];
+    if (this.scrollTo) this.category = categories.find((c) => c.sections.some((x) => x.id === this.scrollTo) || c.id === this.scrollTo)?.id ?? this.category;
 
     const body = h("div", { class: "settings-body" });
-    const nav = h("nav", { class: "settings-nav" });
-    for (const sec of sections) {
-      const card = h("section", { class: "set-section", id: `set-${sec.id}`, "data-section": sec.id }, h("h2", {}, icon(sec.icon, 17), sec.title), ...sec.build());
-      if (sec.id === "about") {
-        let n = 0;
-        let timer = 0;
-        card.querySelector("h2 .icon")?.addEventListener("click", () => {
-          n++;
-          window.clearTimeout(timer);
-          timer = window.setTimeout(() => (n = 0), 3000);
-          if (n >= 7) {
-            n = 0;
-            this.onAdmin?.();
-          }
-        });
+    const nav = h("nav", { class: "settings-nav", "aria-label": "Settings categories" });
+    const show = (id: string) => {
+      this.category = id;
+      body.querySelectorAll<HTMLElement>(".set-page").forEach((p) => p.classList.toggle("hidden", !this.query.trim() && p.dataset.cat !== id));
+      nav.querySelectorAll<HTMLElement>(".set-nav-item").forEach((b) => {
+        b.classList.toggle("active", b.dataset.target === id);
+        b.setAttribute("aria-current", String(b.dataset.target === id));
+      });
+    };
+    for (const cat of categories) {
+      const grid = h("div", { class: "set-grid" });
+      for (const sec of cat.sections) {
+        const card = h("section", { class: `set-section${sec.wide ? " wide" : ""}`, id: `set-${sec.id}`, "data-section": sec.id }, h("h2", {}, icon(sec.icon, 17), sec.title), ...sec.build());
+        if (sec.id === "about") {
+          let n = 0;
+          let timer = 0;
+          card.querySelector("h2 .icon")?.addEventListener("click", () => {
+            n++;
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => (n = 0), 3000);
+            if (n >= 7) {
+              n = 0;
+              this.onAdmin?.();
+            }
+          });
+        }
+        grid.append(card);
       }
-      body.append(card);
+      body.append(h("div", { class: "set-page", "data-cat": cat.id }, h("h2", { class: "set-page-title" }, cat.title), grid));
       nav.append(
-        h("button", { class: "set-nav-item", "data-target": sec.id, onclick: () => card.scrollIntoView({ behavior: "smooth", block: "start" }) }, icon(sec.icon, 15), h("span", {}, sec.title)),
+        h("button", { class: "set-nav-item", "data-target": cat.id, onclick: () => { if (search.value) clear(); show(cat.id); body.scrollTop = 0; } },
+          icon(cat.icon, 15), h("span", {}, cat.title), h("span", { class: "set-count hidden" })),
       );
     }
     const empty = h("p", { class: "muted set-empty hidden", role: "status" }, "No setting matches your search.");
     body.append(empty);
 
-    const search = h("input", { type: "search", class: "set-search", placeholder: "Search settings", "aria-label": "Search settings", spellcheck: "false", value: this.query }) as HTMLInputElement;
+    const search = h("input", { type: "search", class: "set-search", placeholder: "Search all settings", "aria-label": "Search all settings", spellcheck: "false", value: this.query }) as HTMLInputElement;
     const filter = () => {
       this.query = search.value;
       const q = search.value.trim().toLowerCase();
+      unmark(body);
       let any = false;
-      body.querySelectorAll<HTMLElement>(".set-section").forEach((sec) => {
-        let shown = 0;
-        const heading = sec.querySelector("h2")?.textContent ?? "";
-        sec.querySelectorAll<HTMLElement>("[data-search]").forEach((r) => {
-          const hit = matchesSearch(q, r.dataset.search ?? "", heading);
-          r.classList.toggle("hidden", !hit);
-          if (hit) shown++;
+      body.querySelectorAll<HTMLElement>(".set-page").forEach((page) => {
+        let pageHits = 0;
+        page.querySelectorAll<HTMLElement>(".set-section").forEach((sec) => {
+          let shown = 0;
+          const heading = sec.querySelector("h2")?.textContent ?? "";
+          sec.querySelectorAll<HTMLElement>("[data-search]").forEach((r) => {
+            const hit = matchesSearch(q, r.dataset.search ?? "", heading);
+            r.classList.toggle("hidden", !hit);
+            if (hit) shown++;
+          });
+          const blocks = sec.querySelectorAll(".set-block");
+          blocks.forEach((b) => {
+            if (!b.hasAttribute("data-search")) b.classList.toggle("hidden", !matchesSearch(q, heading));
+          });
+          const visible = shown > 0 || (!q && blocks.length > 0);
+          sec.classList.toggle("hidden", !visible);
+          pageHits += shown;
         });
-        const blocks = sec.querySelectorAll(".set-block");
-        blocks.forEach((b) => {
-          if (!b.hasAttribute("data-search")) b.classList.toggle("hidden", !matchesSearch(q, heading));
-        });
-        const visible = shown > 0 || (!q && blocks.length > 0);
-        sec.classList.toggle("hidden", !visible);
-        nav.querySelector<HTMLElement>(`[data-target="${sec.dataset.section}"]`)?.classList.toggle("dim", !visible);
-        any ||= visible;
+        const count = nav.querySelector<HTMLElement>(`[data-target="${page.dataset.cat}"] .set-count`);
+        if (count) {
+          count.textContent = q && pageHits ? String(pageHits) : "";
+          count.classList.toggle("hidden", !q || !pageHits);
+        }
+        nav.querySelector<HTMLElement>(`[data-target="${page.dataset.cat}"]`)?.classList.toggle("dim", !!q && !pageHits);
+        page.classList.toggle("no-hits", !!q && !pageHits);
+        any ||= !q || pageHits > 0;
       });
+      body.classList.toggle("searching", !!q);
+      show(this.category);
+      if (q) mark(body, q);
       body.querySelectorAll<HTMLDetailsElement>("details.set-fold").forEach((d) => {
         if (q && d.querySelector("[data-search]:not(summary):not(.hidden)")) {
           d.open = true;
@@ -320,17 +384,19 @@ export class SettingsPanel {
       empty.textContent = searchEgg(q, accentOf(this.s)) ? "No setting by that name, but here's one swimming past." : "No setting matches your search.";
       empty.classList.toggle("hidden", any);
     };
+    const clear = () => {
+      search.value = "";
+      filter();
+    };
     search.addEventListener("input", filter);
-
-    // Highlight the section in view.
-    body.addEventListener("scroll", () => {
-      let current = sections[0].id;
-      for (const sec of body.querySelectorAll<HTMLElement>(".set-section:not(.hidden)")) {
-        if (sec.offsetTop - body.scrollTop <= 40) current = sec.dataset.section!;
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && search.value) {
+        e.stopPropagation();
+        clear();
       }
-      nav.querySelectorAll<HTMLElement>(".set-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.target === current));
     });
 
+    el.classList.toggle("menu-top", this.s.settingsMenu === "top");
     el.replaceChildren(
       h(
         "aside",
@@ -344,11 +410,10 @@ export class SettingsPanel {
       ),
       body,
     );
-    if (this.query) filter();
+    filter();
     this.undoBtn.onclick = () => this.undo();
     this.revertBtn.onclick = () => this.revertAll();
     this.syncUndo();
-    nav.querySelector(".set-nav-item")?.classList.add("active");
     if (this.scrollTo) {
       const target = body.querySelector(`#set-${this.scrollTo}`);
       this.scrollTo = "";
@@ -376,7 +441,7 @@ export class SettingsPanel {
     };
     // Collapsed: the theme in use, your own themes, then built-ins up to ten cards.
     const showAll = this.folds["themes-all"] ?? false;
-    const SHORT = 10;
+    const SHORT = 6;
     const shown = showAll
       ? all
       : (() => {
@@ -413,18 +478,6 @@ export class SettingsPanel {
     );
 
     const pal = s.palette.length === 16 ? s.palette : DEFAULT_PALETTE;
-    const editor = this.row(
-      "Theme editor",
-      "Change any colour with a live preview of the whole app. Save uses the colours; Save as... keeps them as a new theme to reuse.",
-      h(
-        "div",
-        { class: "inline" },
-        h("button", { type: "button", class: "primary", onclick: () => void this.editTheme(currentTheme(this.s)) }, icon("palette", 14), " Edit colours..."),
-        h("button", { type: "button", onclick: () => void this.saveAsTheme() }, "Save current as..."),
-      ),
-    );
-    editor.dataset.search = (editor.dataset.search ?? "") + " customise colours editor background text cursor selection accent ansi";
-
     // Live preview using the current colours.
     const c = (i: number, text: string) => h("span", { style: `color:${pal[i]}` }, text);
     const preview = h(
@@ -437,14 +490,16 @@ export class SettingsPanel {
       h("div", {}, c(2, "you@workstation"), ":", c(4, "~"), "$ ", h("span", { class: "preview-sel", style: `background:${s.selection}` }, "selected text"), " ", h("span", { class: "preview-cursor", style: `background:${s.cursor}` }, " ")),
     );
 
+    const tools = h("div", { class: "set-block theme-tools inline", "data-search": "theme themes all customise colours editor background text cursor selection accent ansi save" },
+      h("button", { type: "button", class: "theme-more", "data-f": "themes-all", "aria-expanded": String(showAll), onclick: () => { this.folds["themes-all"] = !showAll; void this.render(true); } },
+        showAll ? "Show fewer themes" : `All ${all.length} themes`),
+      h("button", { type: "button", class: "primary", onclick: () => void this.editTheme(currentTheme(this.s)) }, icon("palette", 14), " Edit colours..."),
+      h("button", { type: "button", onclick: () => void this.saveAsTheme() }, "Save current as..."));
     return [
-      this.row("Theme", `Click a theme to use it. Right-click a theme to export it${s.customThemes.length ? ", or rename or delete your own" : ""}.`, h("span", { class: "muted small" }, cur.name)),
-      h("div", { class: "set-block" }, gallery,
-        shown.length < all.length || showAll
-          ? h("button", { type: "button", class: "theme-more", "data-f": "themes-all", "aria-expanded": String(showAll), onclick: () => { this.folds["themes-all"] = !showAll; void this.render(true); } },
-              showAll ? "Show fewer themes" : `Show all ${all.length} themes`)
-          : null),
       preview,
+      h("div", { class: "set-block" }, gallery),
+      tools,
+      this.row("Theme", `Click a theme to use it. Right-click a theme to export it${s.customThemes.length ? ", or rename or delete your own" : ""}.`, h("span", { class: "muted small" }, cur.name)),
       this.row(
         "Import or export",
         "Theme files are JSON. Siakap also reads Windows Terminal colour schemes (a single scheme, or the \"schemes\" list from its settings file).",
@@ -455,15 +510,18 @@ export class SettingsPanel {
           h("button", { type: "button", onclick: () => this.exportTheme(currentTheme(this.s)) }, icon("export", 14), " Export current"),
         ),
       ),
-      editor,
-      ...this.styleAndMotion(),
-      this.sub("Interface"),
+    ];
+  }
+
+  private interfaceRows(): HTMLElement[] {
+    return [
       this.toggle("appSkin", "Colour the whole app with the theme", "Panels, tabs, menus and dialogs take the theme's colours too. App colours are adjusted for readability without changing terminal colours."),
       this.toggle("themeIcon", "Match the app icon to the theme", "The icon in the taskbar and title uses the theme's colours while Siakap runs."),
       this.choice("uiScale", "Interface size", "Makes menus, panels and tabs bigger or smaller. Terminal text has its own size under Terminal.", [["90", "Small (90%)"], ["100", "Normal"], ["110", "Large (110%)"], ["125", "Larger (125%)"], ["150", "Largest (150%)"]], (v) => Number(v)),
       this.toggle("railLabels", "Show labels under the left-hand buttons"),
       this.choice("tabWidth", "Tab width", "", [["compact", "Compact"], ["normal", "Normal"], ["wide", "Wide"]], (v) => v as Settings["tabWidth"]),
       this.toggle("tabCloseOnHover", "Show a tab's close button only when pointing at it"),
+      this.choice("settingsMenu", "Settings menu", "Where the Settings categories sit.", [["left", "Left"], ["top", "Top"]], (v) => v as Settings["settingsMenu"], true),
     ];
   }
 
@@ -727,7 +785,7 @@ export class SettingsPanel {
     return this.row("Line thickness", "From hairline to bold.", h("div", { class: "inline vol" }, input, out));
   }
 
-  private terminal(): HTMLElement[] {
+  private textAndCursor(): HTMLElement[] {
     const s = this.s;
     const clean = (n: string) => n.replace(/['";{}<>\\]/g, "").trim();
     const current = clean(s.fontFamily.split(",")[0] ?? "");
@@ -757,11 +815,16 @@ export class SettingsPanel {
       this.choice("cursorStyle", "Cursor shape", "", [["block", "Block"], ["bar", "Bar"], ["underline", "Underline"]], (v) => v as Settings["cursorStyle"]),
       this.toggle("cursorBlink", "Blinking cursor"),
       this.choice("cursorInactive", "Cursor in terminals you're not typing in", "", [["outline", "Outline"], ["block", "Block"], ["bar", "Bar"], ["underline", "Underline"], ["none", "Hidden"]], (v) => v as Settings["cursorInactive"]),
+      this.toggle("minContrast", "Improve hard-to-read colours", "Raises the contrast of text whose colour is too close to the background."),
+    ];
+  }
+
+  private terminal(): HTMLElement[] {
+    return [
       this.choice("scrollSpeed", "Mouse wheel speed", "", [["1", "Normal"], ["2", "Fast (2×)"], ["3", "Faster (3×)"], ["5", "Fastest (5×)"]], (v) => Number(v)),
       this.toggle("scrollOnInput", "Jump to the bottom when you type"),
       this.choice("tabStopWidth", "Tab stop width", "How far the Tab character moves the cursor.", [["2", "2 columns"], ["4", "4 columns"], ["8", "8 columns (standard)"]], (v) => Number(v)),
       this.number("scrollback", "Lines of history", "How far back you can scroll. More uses more memory.", 0, 200000, 1000, "lines"),
-      this.toggle("minContrast", "Improve hard-to-read colours", "Raises the contrast of text whose colour is too close to the background."),
       this.choice("bell", "Terminal bell", "What happens when a program rings the bell.", [["flash", "Flash the pane and mark its tab"], ["off", "Nothing"]], (v) => v as Settings["bell"]),
       this.row("Word boundaries", "Characters that end a word when you double-click to select.", this.textInput("wordSeparators")),
     ];
@@ -788,7 +851,17 @@ export class SettingsPanel {
         : null,
       s.startupAction !== "nothing" ? this.choice("startupPanes", "Layout at start", "", [["1", "One pane"], ["2", "Two panes side by side"], ["4", "Four panes (2×2)"]], (v) => Number(v) as Settings["startupPanes"]) : null,
       this.choice("defaultShell", "New tabs open", "What + and Ctrl+Shift+T open. Right-click + to pick something else.", defaults.some(([v]) => v === s.defaultShell) ? defaults : [...defaults, [s.defaultShell, s.defaultShell]]),
-      this.sub("Tabs"),
+      this.sub("Window"),
+      this.toggle("startMaximized", "Start maximised"),
+      this.toggle("confirmQuit", "Ask before closing the window while sessions are open"),
+    ];
+    return rows.filter((x): x is HTMLElement => !!x);
+  }
+
+  private tabRows(): HTMLElement[] {
+    return [
+      this.toggle("tabBadges", "Show SSH and SERIAL badges on tabs"),
+      this.toggle("statusBar", "Show the connection bar under SSH terminals", "The user, server and encryption of the terminal you're typing in."),
       this.choice("newTabPosition", "Open new tabs", "", [["end", "At the end"], ["next", "Next to the current tab"]], (v) => v as Settings["newTabPosition"]),
       this.toggle("programTitles", "Show the title a program sets on its tab", "For example the current folder or host, when your shell or server sets one. Renamed tabs keep your name."),
       this.toggle("middleClickClose", "Close a tab with a middle click"),
@@ -796,11 +869,7 @@ export class SettingsPanel {
       this.toggle("notifyBackground", "Tell me when a command finishes in another tab", "Needs command status on tabs (below)."),
       this.toggle("tabStatus", "Command status on tabs", "Blue while a command runs, then green for success or red for failure."),
       this.toggle("tabStatusFallback", "Guess status from prompts and errors", "For devices and shells that don't report command results. Results are estimates."),
-      this.sub("Window"),
-      this.toggle("startMaximized", "Start maximised"),
-      this.toggle("confirmQuit", "Ask before closing the window while sessions are open"),
     ];
-    return rows.filter((x): x is HTMLElement => !!x);
   }
 
   private connections(): HTMLElement[] {
@@ -811,9 +880,16 @@ export class SettingsPanel {
       this.sub("New SSH sessions"),
       this.textSetting("defaultSshUser", "Default username", "Filled in when you add a server.", "e.g. admin"),
       this.number("defaultSshPort", "Default port", "", 1, 65535, 1),
+    ];
+  }
+
+  private serialRows(): HTMLElement[] {
+    return [
       this.sub("Serial consoles"),
       this.number("serialLineDelayMs", "Pause after each line when pasting", "Pastes and macros go no faster than the line's speed, with this pause after each line, so the device doesn't drop characters (a long paste into vim or a router getting cut off). Raise it if text still goes missing.", 0, 1000, 5, "ms"),
       this.number("serialCharDelayMs", "Pause after each character", "For very slow devices only. Usually 0.", 0, 100, 1, "ms"),
+      this.sub("SFTP"),
+      this.toggle("sftpShowHidden", "Show hidden files (names starting with a dot)"),
     ];
   }
 
@@ -914,6 +990,21 @@ export class SettingsPanel {
     return this.row("Edit the whole command before running", desc, h("div", { class: "inline" }, run, edit));
   }
 
+  private backup(): HTMLElement[] {
+    return [
+      this.row("Export sessions and macros", SCRAMBLED_NOTE,
+        h("div", { class: "inline" },
+          h("button", { type: "button", class: "primary", "data-f": "set-export", onclick: () => void exportBackup("all") }, icon("export", 14), " Export..."),
+          h("button", { type: "button", onclick: () => void exportBackup("macros") }, "Macros only..."))),
+      this.row("Export plain file (not scrambled)", "For the Siakap Tabby plugin. Anyone can read it, so Siakap asks first.",
+        h("button", { type: "button", class: "link", "data-f": "set-export-plain", onclick: () => void exportBackup("all", true) }, "Export plain file...")),
+      this.row("Restore or import", "Siakap backups (scrambled or plain), the Siakap Tabby plugin, and MobaXterm sessions and macros. Nothing you have is overwritten.",
+        h("button", { type: "button", "data-f": "set-import", onclick: () => this.onImportBackup?.() }, icon("import", 14), " Import...")),
+      this.row("Windows Terminal colour schemes", "A single scheme, or the \"schemes\" list from its settings file. They join your themes under Appearance.",
+        h("button", { type: "button", onclick: () => this.importThemes() }, icon("import", 14), " Import schemes...")),
+    ];
+  }
+
   private sessionsSection(count: number): HTMLElement[] {
     return [
       this.row("Saved sessions", "", h("span", { class: "muted" }, `${count} saved`)),
@@ -946,9 +1037,6 @@ export class SettingsPanel {
     const input = auto.querySelector("input") as HTMLInputElement;
     input.disabled = !s.logDir;
     return [
-      this.sub("SFTP"),
-      this.toggle("sftpShowHidden", "Show hidden files (names starting with a dot)"),
-      this.sub("Session logs"),
       auto,
       this.toggle("logTimestamps", "Start each logged line with the time", "Applies to logs started from now on."),
       this.row("Log folder", "Logs are plain text and contain everything the terminal shows, so keep this folder private. To log just one terminal, right-click its tab.", h("div", { class: "inline log-dir-row" }, dir, pick)),
@@ -1041,8 +1129,11 @@ export class SettingsPanel {
   }
 
   private hosts(hosts: KnownHost[]): HTMLElement[] {
-    if (!hosts.length) return [h("p", { class: "muted small set-block" }, "None yet. Servers appear here after you confirm their fingerprint the first time you connect.")];
+    const policy = h("p", { class: "set-block host-policy", "data-search": "host key trust fingerprint new server changed refused man in the middle" },
+      icon("shield", 14), " New servers ask before they are trusted. Changed host keys are always refused.");
+    if (!hosts.length) return [policy, h("p", { class: "muted small set-block" }, "None yet. Servers appear here after you confirm their fingerprint the first time you connect.")];
     return [
+      policy,
       h("p", { class: "muted small set-block" }, "Servers whose identity you confirmed. Remove one only if its administrator told you its key changed; you'll confirm the new fingerprint on the next connection."),
       ...hosts.map((k) =>
         h(
@@ -1470,4 +1561,29 @@ export class SettingsPanel {
       };
     });
   }
+}
+
+/** Highlight each search word inside setting labels and descriptions. */
+function mark(root: HTMLElement, q: string) {
+  const words = q.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return;
+  const re = new RegExp(`(${words.join("|")})`, "gi");
+  root.querySelectorAll<HTMLElement>("[data-search]:not(.hidden) :is(.set-label, .set-desc)").forEach((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    for (const t of nodes) {
+      const parts = (t.nodeValue ?? "").split(re);
+      if (parts.length < 2) continue;
+      t.replaceWith(...parts.map((p, i) => (i % 2 ? h("mark", { class: "set-hit" }, p) : p)));
+    }
+  });
+}
+
+function unmark(root: HTMLElement) {
+  root.querySelectorAll("mark.set-hit").forEach((m) => {
+    const parent = m.parentNode;
+    m.replaceWith(m.textContent ?? "");
+    parent?.normalize();
+  });
 }
