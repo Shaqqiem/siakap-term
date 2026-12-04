@@ -4,6 +4,28 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [0.13.0] - 2026-12-04
+
+### Added
+- **Quick connect from Sessions.** Type `user@host` (or `user@host:port`) in the Sessions search and press Enter.
+- **Save as session.** Right-click a tab opened by quick connect, a terminal or a serial port and choose *Save as
+  session...*: the editor opens filled in (never with a password you typed), and the tab is linked to the new session.
+- **Tab badges and connection bar.** SSH and SERIAL tabs carry a small badge, and a bar under an SSH terminal shows
+  the user, server and the encryption agreed with the server. Both can be switched off in *Settings → General*.
+- **Layout.** Tabs can sit at the top, bottom, left or right (as a list with *+ New tab*), and the side panel on the
+  left or right: *Settings → Appearance → Interface → Layout*.
+
+### Changed
+- **Settings** has eight categories: General, Terminal, Connections, Appearance, Shortcuts, Security, Backup and
+  About. Search looks through all of them, shows how many settings match in each and highlights the words; Esc clears
+  it. Appearance opens with a live preview and six themes. The categories can sit on the left or on top.
+- **Settings are kept when you click Save** (or Ctrl+S). Changes still show at once; *Discard* puts back the saved
+  settings, and closing Settings with unsaved changes asks first. This replaces Undo and Revert all.
+- **Backups are scrambled.** Exports can't be read at a glance, only Siakap opens them, and a changed file is refused.
+  Older plain backups still import. *Export plain file (not scrambled)* is there for the Siakap Tabby plugin, after a
+  warning about what anyone could read. Saved passwords are never included. See SECURITY.md for the limits.
+- **Security** shows plainly that new servers ask before they are trusted and changed host keys are always refused.
+
 ## [0.12.2] - 2026-12-03
 
 ### Changed

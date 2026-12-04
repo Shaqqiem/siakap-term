@@ -562,7 +562,7 @@ mod tests {
         // Any change to the data is refused.
         let mut v: serde_json::Value = serde_json::from_slice(&a).unwrap();
         let d = v["data"].as_str().unwrap().to_string();
-        let flipped = if d.starts_with('A') { format!("B{}", &d[1..]) } else { format!("A{}", &d[1..]) };
+        let flipped = format!("{}{}", if d.starts_with('A') { 'B' } else { 'A' }, &d[1..]);
         v["data"] = json!(flipped);
         assert!(unscramble(&serde_json::to_vec(&v).unwrap()).is_err());
         v["data"] = json!(d);

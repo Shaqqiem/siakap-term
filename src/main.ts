@@ -456,6 +456,27 @@ const ALL_STEPS: TourStep[] = [
     before: () => showPanel("macros"),
   },
   {
+    since: "0.13.0",
+    title: "Settings, rearranged",
+    text: "Settings now has eight categories, and search looks through all of them at once. Changes show straight away and are kept when you click Save (or press Ctrl+S); Discard puts them back.",
+    target: ".settings-nav",
+    before: () => openSettings("general"),
+  },
+  {
+    since: "0.13.0",
+    title: "Your layout",
+    text: "Under Appearance > Interface > Layout, put the tabs at the top, bottom, left or right, and the side panel on the left or right.",
+    target: "#set-interface",
+    before: () => openSettings("interface"),
+  },
+  {
+    since: "0.13.0",
+    title: "Quick connect and Save as session",
+    text: "Type user@host in the Sessions search and press Enter to connect. To keep it, right-click its tab and choose Save as session.",
+    target: "#panel-sessions",
+    before: () => showPanel("sessions"),
+  },
+  {
     since: "0.12.0",
     title: "Commands",
     text: "Click Commands (top right) to search everything: your saved sessions, splits, panes and settings. Type a few letters and press Enter. It also has Quick SSH connect (user@host, nothing saved) and Workspaces (save a split layout and bring it back).",

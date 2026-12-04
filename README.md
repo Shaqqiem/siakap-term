@@ -48,7 +48,7 @@ Agent, key or password sign-in, jump hosts and strict host keys.
 </td>
 <td width="33%" valign="top">
 <h3>Yours to style</h3>
-Around 40 themes, interface styles and wallpapers.
+Around 40 themes, styles and wallpapers, with tabs on any side.
 </td>
 </tr>
 </table>
