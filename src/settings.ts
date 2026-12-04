@@ -872,7 +872,7 @@ export class SettingsPanel {
 
   private tabRows(): HTMLElement[] {
     return [
-      this.toggle("tabBadges", "Show SSH and SERIAL badges on tabs"),
+      this.toggle("tabBadges", "Show an icon for each tab's type", "SSH, serial, PowerShell, Command Prompt, WSL or another terminal."),
       this.toggle("statusBar", "Show the connection bar under SSH terminals", "The user, server and encryption of the terminal you're typing in."),
       this.choice("newTabPosition", "Open new tabs", "", [["end", "At the end"], ["next", "Next to the current tab"]], (v) => v as Settings["newTabPosition"]),
       this.toggle("programTitles", "Show the title a program sets on its tab", "For example the current folder or host, when your shell or server sets one. Renamed tabs keep your name."),

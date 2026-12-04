@@ -5,7 +5,7 @@ import { ConnectionAttempt } from "./connection";
 import { ConnectionScope, cycleIndex, PromptWaits } from "./workflow";
 // Tabs, each holding a binary split tree of terminal panes.
 import { actionFor } from "./keys";
-import { icon } from "./icons";
+import { icon, type IconName } from "./icons";
 import { record } from "./diag";
 import { loader } from "./loader";
 import { Terminal, type FontWeight, type ITheme } from "@xterm/xterm";
@@ -22,6 +22,17 @@ import { aggregate, TabCommandStatus } from "./status";
 import { $, alertDialog, fill, confirmDialog, field, h, isModalOpen, modal, promptDialog, showMenu, toast, type MenuEntry } from "./ui";
 
 export type PaneStatus = "connecting" | "connected" | "closed";
+
+/** The icon on a tab: how this pane connects (SSH, serial) or which shell it runs. */
+export function kindOf(p: { kind: string; shellId?: string }): { icon: IconName; label: string } {
+  if (p.kind === "ssh") return { icon: "remote", label: "SSH" };
+  if (p.kind === "serial") return { icon: "serial", label: "Serial" };
+  const id = p.shellId ?? "";
+  if (id.startsWith("wsl")) return { icon: "wsl", label: "WSL" };
+  if (id === "pwsh" || id === "powershell") return { icon: "powershell", label: "PowerShell" };
+  if (id === "cmd") return { icon: "cmd", label: "Command Prompt" };
+  return { icon: "terminal", label: "Terminal" };
+}
 
 export interface Pane {
   uid: number;
@@ -1740,7 +1751,7 @@ export class TabManager {
           "div",
           { class: `tab ${sessionColor(t.focused.session?.color)}${selected ? " active" : ""}${t.bell ? " tab-bell" : ""}${shownTabs.has(t) ? "" : " tab-enter"}`, title: description, onclick: () => this.activate(t) },
           h("button", { class: "tab-select", type: "button", "aria-pressed": String(selected), "aria-label": description, "data-tab-focus": `term-${t.uid}-select` },
-            marker, t.focused.kind === "local" ? null : h("span", { class: `tab-kind ${t.focused.kind}`, "aria-hidden": "true" }, t.focused.kind.toUpperCase()),
+            marker, h("span", { class: `tab-kind ${t.focused.kind}`, title: kindOf(t.focused).label }, icon(kindOf(t.focused).icon, 13)),
             h("span", { class: "tab-title" }, label), recording ? h("span", { class: "tab-rec", title: "Logging to a file" }, "REC") : null),
           h("button", {
             class: "tab-close", type: "button", "aria-label": `Close tab ${label}`, "data-tab-focus": `term-${t.uid}-close`,
@@ -1793,7 +1804,7 @@ export class TabManager {
     if (!s) return;
     const host = s.host.includes(":") ? `[${s.host}]` : s.host;
     fill(bar,
-      h("span", { class: "dot connected", "aria-hidden": "true" }), h("span", {}, "SSH"),
+      h("span", { class: "dot connected", "aria-hidden": "true" }), h("span", { class: "tab-kind ssh", title: "SSH" }, icon("remote", 13)),
       h("span", { class: "mono" }, `${s.user}@${host}${s.port === 22 ? "" : `:${s.port}`}`),
       p?.cipher ? h("span", { class: "mono muted", title: "Encryption negotiated with the server" }, p.cipher) : null,
     );

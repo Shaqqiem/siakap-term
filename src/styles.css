@@ -178,7 +178,7 @@ kbd { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px;
 .workspace { position: relative; min-height: 0; min-width: 0; background: var(--term-bg); }
 .status-bar { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; flex: none; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); background: var(--bg2); white-space: nowrap; overflow: hidden; }
 .status-bar .mono { overflow: hidden; text-overflow: ellipsis; }
-.tab-kind { flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.04em; padding: 1px 4px; border-radius: 4px; border: 1px solid currentColor; opacity: 0.75; }
+.tab-kind { flex: none; display: inline-flex; color: var(--muted); }
 .tab-kind.serial { color: var(--warn); }
 .quick-connect { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; text-align: left; }
 .quick-connect span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

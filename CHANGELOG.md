@@ -4,6 +4,12 @@ All notable changes to Siakap Terminal. Versions follow [Semantic Versioning](ht
 release dates. Each release on the [Releases page](https://github.com/Shaqqiem/siakap-term/releases) shows its section
 from this file.
 
+## [Unreleased]
+
+### Changed
+- **Tab icons instead of text badges.** Each tab shows an icon for its type: SSH, serial, PowerShell, Command Prompt,
+  WSL or another terminal. Hover the icon for its name. The SSH label in the connection bar is an icon too.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added
