@@ -30,3 +30,11 @@ test("a damaged or hand-edited save falls back safely", () => {
   assert.equal(parseSave(JSON.stringify({ name: "", fish: 2.5 }), 100).name, "Kapi");
   assert.equal(cleanName("a".repeat(40)).length, 16);
 });
+
+test("the crowned siakap is exactly one in ten thousand", async () => {
+  const { isRoyal, ROYAL_ODDS } = await import("./kapistate.ts");
+  assert.equal(ROYAL_ODDS, 0.0001);
+  assert.equal(isRoyal(0.0000999), true);
+  assert.equal(isRoyal(0.0001), false);
+  assert.equal(isRoyal(0.5), false);
+});

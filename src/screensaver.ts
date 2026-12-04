@@ -3,6 +3,7 @@ import { decorativeMotionAllowed } from "./motion";
 // a few idle minutes. Any key, click or mouse movement brings the app back;
 // that first key press is swallowed so it never reaches a terminal.
 import type { Settings } from "./api";
+import { isRoyal } from "./kapistate";
 import { accentOf } from "./skin";
 
 /** 22×10 sprite, facing right. B back, S silver, L belly, F fin, T tail, E eye, P pupil. */
@@ -32,7 +33,20 @@ export const COLOURS: Record<string, string> = {
 /** Draw one siakap with its top-left corner at (x, y). */
 export const GOLD: Record<string, string> = { B: "#b8860b", S: "#f5c542", L: "#fff1a8", F: "#d4a017", T: "#c99a2e", E: "#1b1b1b", P: "#ffffff" };
 
-export function paintFish(g: CanvasRenderingContext2D, x: number, y: number, px: number, dir: 1 | -1, tint: string | null, wag = 0, colours: Record<string, string> = COLOURS) {
+const CROWN = ["J.J.J", "JJJJJ", "JRJRJ"];
+/** The crown of the 1-in-10,000 siakap, on its head (sprite columns 15–19, rows -1–1). */
+export function paintCrown(g: CanvasRenderingContext2D, x: number, y: number, px: number, dir: 1 | -1) {
+  CROWN.forEach((row, ry) => {
+    for (let rx = 0; rx < row.length; rx++) {
+      if (row[rx] === ".") continue;
+      const col = 15 + rx;
+      g.fillStyle = row[rx] === "R" ? "#e0454f" : "#f5c542";
+      g.fillRect(x + (dir === 1 ? col : FISH[0].length - 1 - col) * px, y + (ry - 1) * px, px, px);
+    }
+  });
+}
+
+export function paintFish(g: CanvasRenderingContext2D, x: number, y: number, px: number, dir: 1 | -1, tint: string | null, wag = 0, colours: Record<string, string> = COLOURS, crown = false) {
   FISH.forEach((row, ry) => {
     for (let rx = 0; rx < row.length; rx++) {
       const k = row[rx];
@@ -45,6 +59,7 @@ export function paintFish(g: CanvasRenderingContext2D, x: number, y: number, px:
       g.fillRect(Math.round(x + sx * px), Math.round(y + ry * px + tail * px * 0.5), px, px);
     }
   });
+  if (crown) paintCrown(g, Math.round(x), Math.round(y), px, dir);
 }
 
 /** The rail button's icon: a little pixel siakap in the accent colour. */
@@ -89,6 +104,7 @@ export function swimBy(accent: string, opts: { giant?: boolean } = {}) {
       phase: Math.random() * Math.PI * 2,
       tint: !big && i % 3 === 0 ? accent : null,
       gold: big || Math.random() < 0.04,
+      crown: isRoyal(),
       w,
       x: 0,
     };
@@ -110,7 +126,7 @@ export function swimBy(accent: string, opts: { giant?: boolean } = {}) {
       if ((dir === 1 && f.x < c.width) || (dir === -1 && f.x > -f.w)) visible = true;
       const y = f.y + Math.sin(t * 3 + f.phase) * f.px * 3;
       g.globalAlpha = 0.95;
-      paintFish(g, f.x, y, f.px, dir, f.gold ? null : f.tint, Math.sin(t * 14 + f.phase) > 0 ? 1 : 0, f.gold ? GOLD : COLOURS);
+      paintFish(g, f.x, y, f.px, dir, f.gold ? null : f.tint, Math.sin(t * 14 + f.phase) > 0 ? 1 : 0, f.gold ? GOLD : COLOURS, f.crown);
       if (f.gold && Math.random() < dt * 8) sparkles.push({ x: f.x + Math.random() * f.w, y: y + Math.random() * 10 * f.px, life: 1 });
       if (Math.random() < dt * 2.5) bubbles.push({ x: dir === 1 ? f.x + f.w : f.x, y: y + 4 * f.px, r: Math.max(2, f.px * 0.6), v: (30 + Math.random() * 40) * dpr });
     }
@@ -148,6 +164,7 @@ interface Fish {
   phase: number;
   tint: string | null;
   gold?: boolean;
+  crown?: boolean;
 }
 interface Bubble {
   x: number;
@@ -268,6 +285,7 @@ export class Screensaver {
       phase: Math.random() * Math.PI * 2,
       tint,
       gold: Math.random() < 1 / 30,
+      crown: isRoyal(),
     };
   }
 
@@ -304,7 +322,7 @@ export class Screensaver {
       const y = f.y + Math.sin(t * 1.6 + f.phase) * f.px * 2;
       const wag = Math.sin(t * 8 + f.phase) > 0 ? 1 : 0;
       g.globalAlpha = 0.55 + Math.min(0.45, f.px / (16 * devicePixelRatio));
-      paintFish(g, f.x, y, f.px, f.dir, f.gold ? null : f.tint, wag, f.gold ? GOLD : COLOURS);
+      paintFish(g, f.x, y, f.px, f.dir, f.gold ? null : f.tint, wag, f.gold ? GOLD : COLOURS, f.crown);
       // Now and then a bubble from the mouth.
       if (Math.random() < dt * 0.6) {
         const mouthX = f.dir === 1 ? f.x + w : f.x;

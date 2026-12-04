@@ -6,6 +6,7 @@
 import { kapi } from "./companion";
 import { FISH_SPECS, fightStep, pickKind, points, rollWeight, type Fight, type FishKind } from "./fishlogic";
 import { FISH, GOLD, paintFish } from "./screensaver";
+import { isRoyal } from "./kapistate";
 import { play } from "./sound";
 import { h } from "./ui";
 
@@ -23,6 +24,8 @@ interface Swimmer {
   calm: number;
   mode: "swim" | "approach" | "nibble" | "flee";
   timer: number;
+  /** The 1-in-10,000 crowned siakap. */
+  crown: boolean;
 }
 
 const PALETTES: Record<FishKind, Record<string, string> | null> = {
@@ -105,6 +108,7 @@ export function buildFishing(accent: () => string): HTMLElement {
       calm: 1 + rng() * 3,
       mode: "swim",
       timer: 0,
+      crown: kind === "siakap" && isRoyal(rng()),
     };
   }
 
@@ -289,17 +293,17 @@ export function buildFishing(accent: () => string): HTMLElement {
           hooked.dir = -1;
           const spec = FISH_SPECS[hooked.kind];
           if (res === "caught") {
-            const pts = points(hooked.kind, hooked.kg);
+            const pts = points(hooked.kind, hooked.kg) * (hooked.crown ? 10 : 1);
             score += pts;
             const line = hooked.kind === "boot" ? `An old boot. No points, but well reeled.` : `${spec.name}, ${hooked.kg} kg: ${pts} points.`;
-            log.prepend(h("div", {}, hooked.kind === "golden" ? `★ ${line}` : line));
+            log.prepend(h("div", {}, hooked.crown ? `♛ ${line}` : hooked.kind === "golden" ? `★ ${line}` : line));
             while (log.childElementCount > 6) log.lastElementChild?.remove();
             if (hooked.kind !== "boot" && hooked.kg > best.kg) best = { ...best, kg: hooked.kg, name: spec.name };
             if (score > best.score) best = { ...best, score };
             saveBest(best);
             showScore();
-            kapi({ e: "catch", kind: hooked.kind });
-            finish(hooked.kind === "golden" ? `★ A golden siakap! ${hooked.kg} kg, ${pts} points!` : `Caught: ${line}`, "ok");
+            kapi({ e: "catch", kind: hooked.crown ? "royal" : hooked.kind });
+            finish(hooked.crown ? `♛ A royal siakap! One in ten thousand. ${hooked.kg} kg, ${pts} points!` : hooked.kind === "golden" ? `★ A golden siakap! ${hooked.kg} kg, ${pts} points!` : `Caught: ${line}`, "ok");
           } else if (res === "snapped") finish("Snap! The line was too tight.", "fail");
           else if (res === "escaped") finish("It took all your line and got away.", "fail");
           else setStatus(fight.tension > 0.75 ? "Too tight! Let go!" : holding ? "Reeling in... ease off when the line goes red." : "Hold to reel in.");
@@ -376,7 +380,7 @@ export function buildFishing(accent: () => string): HTMLElement {
         BOOT.forEach((row, ry) => [...row].forEach((c, rx) => c !== "." && ((g.fillStyle = c === "B" ? "#4a3a2a" : "#2a2a2a"), g.fillRect(f.x + rx * s, f.y + ry * s, s, s))));
         continue;
       }
-      paintFish(g, f.x, f.y, s, f.dir, null, f.mode === "nibble" ? Math.sin(performance.now() / 60) : f.wag, PALETTES[f.kind] ?? undefined);
+      paintFish(g, f.x, f.y, s, f.dir, null, f.mode === "nibble" ? Math.sin(performance.now() / 60) : f.wag, PALETTES[f.kind] ?? undefined, f.crown);
       if (f.kind === "golden" && Math.sin(performance.now() / 200 + f.x) > 0.6) {
         g.fillStyle = "#fff8c0";
         g.fillRect(f.x + FISH[0].length * s * 0.5, f.y - s * 2, s, s);

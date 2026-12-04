@@ -3,8 +3,9 @@
 // connection dropped); never terminal text, server names, commands or keys.
 // No network, nothing logged. Its few numbers live in this PC's local storage.
 import { decorativeMotionAllowed } from "./motion";
-import { COLOURS, FISH, GOLD } from "./screensaver";
-import { cleanName, cleanRun, dayNumber, feed, growth, parseSave, STAGES, stageOf, type KapiSave, type Unlock } from "./kapistate";
+import { specialDay } from "./eggs";
+import { COLOURS, FISH, GOLD, paintCrown } from "./screensaver";
+import { cleanName, cleanRun, dayNumber, feed, growth, isRoyal, parseSave, STAGES, stageOf, type KapiSave, type Unlock } from "./kapistate";
 import { h, isModalOpen } from "./ui";
 import { CAT, CAT_COLOURS, DOG, DOG_COLOURS, type Pose } from "./pets";
 
@@ -82,6 +83,7 @@ interface Look {
   wag?: number;
   tilt?: number;
   lamp?: boolean;
+  crown?: boolean;
 }
 
 /** The screensaver's siakap, with closed eyes, a squint, a tilt and a headlamp. */
@@ -99,6 +101,7 @@ function paint(g: CanvasRenderingContext2D, x: number, y: number, px: number, di
       g.fillRect(x + sx * px, y + (ry + dy) * px, px, px);
     }
   });
+  if (o.crown) paintCrown(g, x, y, px, dir);
   if (o.lamp) {
     const ex = dir === 1 ? x + 17 * px : x + 4 * px;
     g.fillStyle = "#3a3f47";
@@ -149,12 +152,47 @@ export class Companion {
   private lampSaid = false;
   private raf = 0;
   private last = 0;
+  // Small extras.
+  private royal = isRoyal(); // one siakap Kapi in ten thousand, for this run
+  private clicks: number[] = [];
+  private spinUntil = 0;
+  private typed = "";
+  private greetedDay = 0;
+  private midnightDay = 0;
 
   constructor() {
     this.save = this.load();
     if (this.isNew) this.store();
     this.el = h("button", { class: "kapi-bowl", "aria-haspopup": "dialog", title: "" }, this.canvas) as HTMLButtonElement;
-    this.el.addEventListener("click", () => this.toggleCard());
+    this.el.addEventListener("click", () => {
+      // Seven quick clicks: a somersault.
+      const now = Date.now();
+      this.clicks = [...this.clicks.filter((t) => now - t < 2500), now];
+      if (this.clicks.length >= 7) {
+        this.clicks = [];
+        this.closeCard();
+        this.spinUntil = performance.now() + 900;
+        this.say("Again? I'm getting dizzy.", false, 2500, true);
+        return this.kick();
+      }
+      this.toggleCard();
+    });
+    // Typing its name anywhere outside a terminal or a field calls it.
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        const t = e.target as HTMLElement | null;
+        if (!this.on || e.key.length !== 1 || t?.closest?.(".xterm, input, textarea, select, [contenteditable]")) return void (this.typed = "");
+        this.typed = (this.typed + e.key.toLowerCase()).slice(-16);
+        if (this.typed.endsWith(this.save.name.toLowerCase())) {
+          this.typed = "";
+          this.setMood("happy");
+          this.vy = -1.8;
+          this.say("You called?", false, 2000, true);
+        }
+      },
+      true,
+    );
     this.named();
     const seen = () => {
       this.lastInput = Date.now();
@@ -164,6 +202,11 @@ export class Companion {
     window.addEventListener("pointerdown", seen, { capture: true, passive: true });
     window.setInterval(() => {
       if (this.on && this.mood !== "sleep" && !this.until && Date.now() - this.lastInput > IDLE_MS) this.setMood("sleep", 0);
+      const d = new Date();
+      if (this.on && d.getHours() === 0 && d.getMinutes() === 0 && this.midnightDay !== dayNumber(d) && this.el.offsetParent) {
+        this.midnightDay = dayNumber(d);
+        this.say("Tengah malam. Esok kerja, tau.", false, 4000, true);
+      }
     }, 15_000);
     matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => this.kick());
     document.addEventListener("visibilitychange", () => this.kick());
@@ -240,7 +283,13 @@ export class Companion {
       case "unlock":
         // The first unlock after starting is just opening the app.
         if (this.unlocks++ === 0) {
+          const day = specialDay();
           if (this.isNew) window.setTimeout(() => this.say(`Hi. I'm ${this.save.name}. I live down here.`, false, 4000, true), 1500);
+          else if (this.royal && this.pet === "siakap") window.setTimeout(() => this.say("Beta berangkat hari ini. (Yes, that's a crown.)", false, 5000, true), 1500);
+          else if (day && this.greetedDay !== dayNumber()) {
+            this.greetedDay = dayNumber();
+            window.setTimeout(() => this.say(day.greeting, false, 4000, true), 1500);
+          }
           return;
         }
         this.setMood("happy");
@@ -295,6 +344,10 @@ export class Companion {
   private ate(kind: string) {
     if (kind === "boot") return this.say("A boot. I'll pass.");
     if (kind === "siakap" && this.pet === "siakap") return this.say(PET_LINES.siakap.siakap);
+    if (kind === "royal") {
+      if (this.pet === "siakap") return this.say("Tuanku! I'm not eating royalty.", false, 4000, true);
+      kind = "siakap";
+    }
     const golden = kind === "golden";
     const r = feed(this.save, golden);
     this.store();
@@ -448,7 +501,7 @@ export class Companion {
     };
     const s = this.save;
     const g = growth(s.fish);
-    set("stage", (s.gold ? "golden " : "") + STAGE_NAMES[this.pet][stageOf(s.fish)]);
+    set("stage", (s.fish >= 100 ? "legendary " : "") + (this.royal && this.pet === "siakap" ? "royal " : "") + (s.gold ? "golden " : "") + STAGE_NAMES[this.pet][stageOf(s.fish)]);
     set("mood", (this.pet === "siakap" ? MOODS[this.mood] : MOODS[this.mood].replace("Swimming", "Walking").replace("Hiding", "Hiding in the box")) + (this.night() && this.mood !== "sleep" && this.pet === "siakap" ? ", headlamp on" : ""));
     (c.querySelector("[data-k=bar]") as HTMLElement).style.width = `${Math.round(g.progress * 100)}%`;
     set("grow", g.left ? `${g.left} more fish to grow. Catch them in the fishing game.` : "Fully grown. Still hungry.");
@@ -623,7 +676,9 @@ export class Companion {
     const sleep = this.mood === "sleep";
     const wag = still || sleep ? 0 : Math.round(Math.sin(now / (this.mood === "watch" ? 520 : 160)));
     const tilt = TILT[this.mood] ?? 0;
-    paint(g, x, y, px, this.dir, { gold: s.gold, sleep, wag, tilt, lamp: night && !sleep, squint: this.mood === "careful" });
+    const spin = this.spinTransform(g, x + fw / 2, y + 5 * px, now);
+    paint(g, x, y, px, this.dir, { gold: s.gold, sleep, wag, tilt, lamp: night && !sleep && !this.royal, squint: this.mood === "careful", crown: this.royal });
+    if (spin) g.restore();
     if (this.hide) rock(true);
     g.fillStyle = "rgba(200,225,255,.55)";
     for (const b of this.bubbles) g.fillRect(big ? (b.x / 48) * W : b.x, big ? (b.y / 52) * H : b.y, (b.r + 1) * u * 0.5, (b.r + 1) * u * 0.5);
@@ -641,6 +696,17 @@ export class Companion {
       g.fillRect(ax - 2, ay + 1.5, 4.5, 1);
       g.fillRect(ax - 1.5, ay + 0.5, 3.5, 1);
     }
+  }
+
+  /** The somersault: a full turn around the pet's middle. Returns true when it saved the canvas. */
+  private spinTransform(g: CanvasRenderingContext2D, cx: number, cy: number, now: number): boolean {
+    const left = this.spinUntil - now;
+    if (left <= 0 || !decorativeMotionAllowed()) return false;
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(this.dir * (1 - left / 900) * Math.PI * 2);
+    g.translate(-cx, -cy);
+    return true;
   }
 
   /** The cat's and dog's room: a window, a floor and the box they hide in. */
@@ -707,6 +773,7 @@ export class Companion {
     const moving = !still && pose === "walk" && SPEED[this.mood] > 0 && !this.hide;
     const step = moving ? Math.floor(now / 180) % 2 : 0;
     const wag = !still && this.pet === "dog" && this.mood !== "sleep" ? Math.round(Math.sin(now / 120)) : 0;
+    const spin = this.spinTransform(g, x + fw / 2, y + 6.5 * px, now);
     sprite[pose].forEach((row, ry) => {
       for (let rx = 0; rx < SPRITE_W; rx++) {
         let k = row[rx];
@@ -719,6 +786,7 @@ export class Companion {
         g.fillRect(x + (sx + dx) * px, y + (ry + dy) * px, px, px);
       }
     });
+    if (spin) g.restore();
     if (this.mood === "eat") {
       const ex = this.dir === 1 ? x + fw : x - 7 * u;
       g.fillStyle = "#5aa9e6";

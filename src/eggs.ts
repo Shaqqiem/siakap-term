@@ -1,6 +1,7 @@
 import { decorativeMotionAllowed } from "./motion";
 // Small extras.
 import { FISH, GOLD, paintFish, swimBy } from "./screensaver";
+import { isRoyal } from "./kapistate";
 import { play } from "./sound";
 import { h, modal, toast } from "./ui";
 
@@ -91,6 +92,7 @@ export function showCredits(version: string) {
         v: (30 + Math.random() * 50) * dpr,
         dir: (Math.random() < 0.5 ? 1 : -1) as 1 | -1,
         gold: i === 0,
+        crown: isRoyal(),
       }));
       let last = performance.now();
       const frame = (now: number) => {
@@ -110,7 +112,7 @@ export function showCredits(version: string) {
           f.x += f.dir * f.v * dt;
           if (f.x > tank.width + 10) f.dir = -1;
           if (f.x < -w - 10) f.dir = 1;
-          paintFish(g, f.x, f.y + (animate ? Math.sin(now / 400 + f.v) * f.px : 0), f.px, f.dir, null, animate && Math.sin(now / 90 + f.v) > 0 ? 1 : 0, f.gold ? GOLD : undefined);
+          paintFish(g, f.x, f.y + (animate ? Math.sin(now / 400 + f.v) * f.px : 0), f.px, f.dir, null, animate && Math.sin(now / 90 + f.v) > 0 ? 1 : 0, f.gold ? GOLD : undefined, f.crown);
         }
         if (animate) requestAnimationFrame(frame);
       };

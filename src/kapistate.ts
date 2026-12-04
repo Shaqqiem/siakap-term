@@ -17,6 +17,10 @@ export const STAGES = [
   { px: 1.7, next: Infinity },
 ] as const;
 
+/** One siakap in ten thousand wears a crown. */
+export const ROYAL_ODDS = 1 / 10_000;
+export const isRoyal = (r = Math.random()) => r < ROYAL_ODDS;
+
 export const dayNumber = (d = new Date()) => Math.floor((d.getTime() - d.getTimezoneOffset() * 60_000) / 86_400_000);
 
 export function fresh(today = dayNumber()): KapiSave {
