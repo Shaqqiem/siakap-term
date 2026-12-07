@@ -59,6 +59,7 @@ export function skipPluginsOnce() {
   skipThisRun = true;
 }
 
+let panelSeq = 0;
 type Listener = (ev: KapiEvent | { e: "ready" }) => void;
 const listeners = new Set<Listener>();
 
@@ -87,6 +88,29 @@ function makeApi(host: PluginHost) {
           toast(`${opts.label}: ${messageOf(e)}`, "error");
         }
       });
+    },
+    /**
+     * Run one command in the background and get its output; nothing is typed into a terminal.
+     * shell: "wsl:<distro>", "pwsh", "powershell" or "cmd" (default: the first WSL distro, else PowerShell).
+     */
+    async run(command: string, opts: { shell?: string; timeoutSecs?: number } = {}) {
+      let shell = opts.shell;
+      if (!shell) {
+        const all = await api.shellsList();
+        shell = (all.find((s) => s.id.startsWith("wsl:")) ?? all.find((s) => s.id === "pwsh" || s.id === "powershell") ?? all[0])?.id ?? "";
+      }
+      return invoke<{ ok: boolean; stdout: string; stderr: string }>("plugin_run", { shell, command, timeoutSecs: opts.timeoutSecs ?? 30 });
+    },
+    /** A side panel of the plugin's own, opened by a rail button like Sessions. Returns the panel to fill. */
+    panel(opts: { label: string; icon?: string; title?: string }) {
+      const id = `plugin-${++panelSeq}`;
+      const el = h("section", { id: `panel-${id}`, class: "panel-body plugin-panel hidden" });
+      $("panel").append(el);
+      const b = railButton(opts.label, opts.icon ?? "grid", opts.title ?? opts.label, "", () => {});
+      Object.assign(b.dataset, { panel: id });
+      b.setAttribute("aria-controls", el.id);
+      b.setAttribute("aria-pressed", "false");
+      return el;
     },
     /** Listen for app events: ready, unlock, connect, drop, running, ok, fail, touch, newkey, macroStart... */
     on(event: string, fn: (ev: KapiEvent | { e: "ready" }) => void) {

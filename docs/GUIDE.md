@@ -25,19 +25,17 @@ security keys and building from source. For what's new in each version, see the 
   shows its name, version, author, description and access level, and installs it when you click Install. Switch a
   plugin off or remove it in the same place (it stops after a restart). Hold Shift while unlocking to start without
   plugins.
-  - **Limited** plugins are plain `.js` files and need no signature. They run sandboxed and can only add rail buttons,
-    show messages, react to app events and type into the focused terminal (Siakap asks you first when the text has a
-    line break). They can't see your sessions, passwords or files.
-  - **Full access** plugins (`// @grant full`) can use everything in Siakap, so they must be signed by your team.
-    Changed files, and files signed by anyone else, are refused.
+  Plugins get full access, like extensions in other apps, so Siakap warns you before installing one and says whether
+  your team signed it. Only install plugins from people you trust.
 
-  Writing a plugin: start the file with `// @name`, `// @version`, `// @author` and `// @description` lines. A limited
-  plugin gets `siakap.addButton({ label, icon, title, before, onClick })`, `siakap.toast(text, "info" | "ok" |
-  "error")`, `siakap.on("ready" | "connect" | ... | "*", fn)`, `siakap.type(text)` and `siakap.version`. For full
-  access, add `// @grant full` and sign it: run `node scripts/plugin-sign.mjs keygen` once (it makes your private key
-  in `~/.siakap/plugin-key.pem`, which you keep secret and backed up, and adds your public key to
-  `core/plugin-keys.txt`, so the next build trusts you), then `node scripts/plugin-sign.mjs sign plugin.js`, and send
-  the `.siakap-plugin` file it writes.
+  Writing a plugin: start the file with `// @name`, `// @version`, `// @author` and `// @description` lines. Besides
+  everything in the app window, a plugin gets `siakap.panel({ label, icon, title })` (its own side panel with a rail
+  button; returns the element to fill), `siakap.run(command, { shell, timeoutSecs })` (runs one command in the
+  background, e.g. in `"wsl:Ubuntu"` or `"pwsh"`, and returns `{ ok, stdout, stderr }` without touching a terminal),
+  `siakap.addButton({ label, icon, title, before, onClick })`, `siakap.toast(text, "info" | "ok" | "error")`,
+  `siakap.on("ready" | "connect" | ... | "*", fn)` and `siakap.version`. To mark it as from your team, sign it: run
+  `node scripts/plugin-sign.mjs keygen` once, then `node scripts/plugin-sign.mjs sign plugin.js`, and send the
+  `.siakap-plugin` file it writes.
 - **Desktops.** Like desktops in Windows: each desktop has its own tabs, and the others keep running in the background.
   The switcher left of the tabs (or Ctrl+Alt+Up) shows every desktop along the bottom and the chosen one's tabs as
   previews above. Click a tab to open it, a desktop to switch to it, *New desktop* to add one, or drag a tab onto a

@@ -2313,9 +2313,9 @@ pub fn plugins_list(st: State<'_, AppState>) -> Res<PluginList> {
     Ok(PluginList { on: d.plugins_on, plugins })
 }
 
-/// Pasted in through the admin panel: full access and no signature.
+/// Pasted in through the admin panel: full access, no signature, not installed from a file.
 fn admin_only(p: &siakap_core::model::Plugin) -> bool {
-    p.full() && p.signature.is_empty()
+    p.full() && p.signature.is_empty() && !p.from_file
 }
 
 /// Switch one plugin on or off: any installed plugin, or any plugin while the admin switch is on.
@@ -2359,9 +2359,10 @@ pub fn plugin_install_signed(st: State<'_, AppState>, file: siakap_core::plugin_
             }
             p.version = f.version;
             p.description = f.description;
-            p.grant = f.grant;
+            p.grant = siakap_core::plugin_sign::GRANT_FULL.into();
             p.code = f.code;
             p.signature = f.signature;
+            p.from_file = true;
             p.enabled = true;
             return Ok(p.id.clone());
         }
@@ -2378,10 +2379,60 @@ pub fn plugin_install_signed(st: State<'_, AppState>, file: siakap_core::plugin_
             author: f.author,
             description: f.description,
             signature: f.signature,
-            grant: f.grant,
+            // Every installed plugin runs with full access, like an app's extensions; the user was warned.
+            grant: siakap_core::plugin_sign::GRANT_FULL.into(),
+            from_file: true,
         });
         Ok(id)
     })
+}
+
+#[derive(serde::Serialize)]
+pub struct RunOutput {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Run one command in the background for a plugin (e.g. a status monitor) and
+/// return its output. `shell` is a shell id ("wsl:Ubuntu", "pwsh", "cmd", ...).
+/// Only while an installed plugin with full access is switched on.
+#[tauri::command]
+pub async fn plugin_run(st: State<'_, AppState>, shell: String, command: String, timeout_secs: Option<u32>) -> Res<RunOutput> {
+    {
+        let v = st.vault();
+        let d = v.data()?;
+        if !d.plugins.iter().any(|p| p.enabled && p.full() && (p.from_file || d.plugins_on)) {
+            return Err(CoreError::invalid("No plugin with full access is switched on."));
+        }
+    }
+    if command.trim().is_empty() || command.len() > 64 * 1024 || command.contains('\0') {
+        return Err(CoreError::invalid("Give one command (at most 64 KB)."));
+    }
+    let sh = siakap_core::pty::find_shell(&shell)?;
+    let timeout = std::time::Duration::from_secs(u64::from(timeout_secs.unwrap_or(30).clamp(1, 600)));
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        let mut args: Vec<String> = sh.args.clone();
+        args.extend(run_args(&sh.id, &command));
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        siakap_core::process::run_capture_timeout(&sh.program, &refs, timeout)
+    })
+    .await
+    .map_err(|e| CoreError::Io { message: e.to_string() })?
+    .map_err(|e| CoreError::Io { message: format!("The command didn't finish: {e}") })?;
+    let cut = |s: String| if s.len() > 1 << 20 { s.chars().take(1 << 20).collect() } else { s };
+    Ok(RunOutput { ok: out.success, stdout: cut(out.stdout), stderr: cut(out.stderr) })
+}
+
+/// Arguments that make a shell run one command and exit (passed as one argument, never split).
+fn run_args(shell_id: &str, command: &str) -> Vec<String> {
+    let c = command.to_string();
+    match shell_id {
+        id if id.starts_with("wsl:") => vec!["--".into(), "bash".into(), "-lc".into(), c],
+        "pwsh" | "powershell" => vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), c],
+        "cmd" => vec!["/d".into(), "/c".into(), c],
+        _ => vec!["-c".into(), c],
+    }
 }
 
 /// Turn plugins on (needs the admin password) or off (always allowed).
@@ -2460,7 +2511,7 @@ pub fn plugin_file(st: &AppState, path: &str) -> Option<(&'static str, Vec<u8>)>
     let v = st.vault();
     let d = v.data().ok()?;
     let p = d.plugins.iter().find(|p| p.id == id && p.enabled)?;
-    let ok = if sandbox { !p.full() } else { p.full() && (d.plugins_on || p.signed_by(&siakap_core::plugin_sign::trusted_keys())) };
+    let ok = if sandbox { !p.full() } else { p.full() && (d.plugins_on || p.from_file || p.signed_by(&siakap_core::plugin_sign::trusted_keys())) };
     if !ok {
         return None;
     }

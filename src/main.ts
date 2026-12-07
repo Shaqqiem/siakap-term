@@ -73,7 +73,7 @@ installDiag(() => {
   toast("Something went wrong inside Siakap. To tell the developer, use Settings → About → Report a problem.", "error", 8000);
 });
 
-type PanelName = "sessions" | "macros" | "sftp" | "settings";
+type PanelName = "sessions" | "macros" | "sftp" | "settings" | `plugin-${number}`;
 
 hydrateIcons();
 
@@ -1062,9 +1062,8 @@ function showPanel(name: PanelName) {
   leavePage();
   currentPanel = name;
   setCollapsed(false);
-  for (const n of ["sessions", "macros", "sftp"] as PanelName[]) {
-    $(`panel-${n}`).classList.toggle("hidden", n !== name);
-  }
+  // Plugins can add their own panels (see plugins.ts).
+  for (const el of document.querySelectorAll<HTMLElement>("#panel > .panel-body")) el.classList.toggle("hidden", el.id !== `panel-${name}`);
   syncRailSelection();
   if (name === "sftp") sftp.shown();
   if (name === "sessions") sidebar.renderSessions();
@@ -1077,8 +1076,11 @@ function setCollapsed(c: boolean) {
   syncRailSelection();
 }
 
-document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach((b) =>
-  b.addEventListener("click", () => {
+// Delegated, so rail buttons that plugins add later work too.
+document.querySelector(".rail")!.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-panel]");
+  if (!b) return;
+  {
     const name = b.dataset.panel as PanelName;
     // Settings works like the other buttons: a second click closes it and
     // brings back what was there before (the panel stays as it was).
@@ -1086,8 +1088,8 @@ document.querySelectorAll<HTMLButtonElement>(".rail button[data-panel]").forEach
     if (tabs.activePage) return showPanel(name); // leave Settings, with this panel open
     if (name === currentPanel && !collapsed) setCollapsed(true);
     else showPanel(name);
-  }),
-);
+  }
+});
 
 (() => {
   const res = $("panel-resizer");

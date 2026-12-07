@@ -1017,6 +1017,8 @@ pub struct Plugin {
     /// "full": runs in the app window with full access (admin-pasted, or signed
     /// by a trusted key). Empty: limited, runs in a sandboxed frame.
     pub grant: String,
+    /// Installed from a file by the user, after the full-access warning.
+    pub from_file: bool,
 }
 
 impl Plugin {

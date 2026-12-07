@@ -1077,7 +1077,7 @@ export class SettingsPanel {
     const draw = async () => {
       const { plugins } = await pluginApi.list().catch(() => ({ plugins: [] as Plugin[] }));
       const signed = plugins.filter((p) => p.grant !== "full" || p.signature);
-      const level = (p: { grant?: string }) => (p.grant === "full" ? "Full access, signed by your team" : "Limited");
+      const level = (p: { grant?: string; signature?: string }) => (p.grant !== "full" ? "Limited (reinstall it for full access)" : p.signature ? "Full access, signed by your team" : "Full access");
       list.replaceChildren(
         ...(signed.length
           ? signed.map((p) => {
@@ -1116,12 +1116,12 @@ export class SettingsPanel {
         const body = h("div", {},
           h("p", {}, h("strong", {}, `${f.name} ${f.version}`), ` by ${f.author}`),
           f.description ? h("p", { class: "pre" }, f.description) : "",
-          f.grant === "full"
-            ? h("p", { class: "plugin-level" }, h("strong", {}, "Full access. "), "Signed by your team. It runs inside Siakap and can use your sessions, saved passwords, terminals and files.")
-            : h("p", { class: "plugin-level" }, h("strong", {}, "Limited. "), `${f.signature ? "Signed by your team. " : "Not signed. "}It can add buttons, show messages and type into the focused terminal (it asks you before typing anything with a line break). It can't see your sessions, passwords or files.`),
+          h("div", { class: "callout danger plugin-level" },
+            h("p", {}, h("strong", {}, "This plugin gets full access. "), "Like an app's extensions, it runs inside Siakap and can run commands on this PC and in WSL, use your sessions and saved passwords, and read and type in your terminals."),
+            h("p", {}, f.signature ? "Signed by your team, and unchanged since." : "Not signed: nobody has vouched for this file. Read it first if you didn't write it.")),
           h("p", { class: "muted small" }, "Only install plugins from people you trust. Hold Shift while unlocking to start without plugins."),
         );
-        if (!(await confirmDialog("Install plugin", body, "Install"))) return;
+        if (!(await confirmDialog("Install plugin with full access?", body, "Install"))) return;
         await pluginApi.installSigned(f);
         toast(`${f.name} installed.`, "ok");
         void draw();
@@ -1131,7 +1131,7 @@ export class SettingsPanel {
       }
     };
     return [
-      this.row("Install a plugin", "Opens a .siakap-plugin or .js file. Plugins that ask for full access must be signed by your team; changed files are refused.", h("button", { type: "button", "data-f": "plugin-install", onclick: () => void install() }, "Install plugin file...")),
+      this.row("Install a plugin", "Opens a .siakap-plugin or .js file. Plugins get full access, so Siakap warns you first. A signed file that was changed is refused.", h("button", { type: "button", "data-f": "plugin-install", onclick: () => void install() }, "Install plugin file...")),
       list,
     ];
   }

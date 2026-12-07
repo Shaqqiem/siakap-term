@@ -351,6 +351,10 @@ small.flash, .hint.flash { color: var(--ok) !important; }
 .plan-row.error .plan-kind, .plan-row.error .plan-text { color: var(--err); font-family: inherit; }
 .link-text { word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; user-select: text; }
 .callout { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.callout.danger { border-color: var(--danger, #e5534b); background: color-mix(in srgb, var(--danger, #e5534b) 10%, transparent); }
+.callout p { margin: 0 0 6px; }
+.callout p:last-child { margin: 0; }
+.plugin-panel { padding: 12px; overflow: auto; }
 .callout p { margin: 0 0 8px; }
 .review-list { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
 

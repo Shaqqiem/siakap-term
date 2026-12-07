@@ -100,9 +100,6 @@ pub fn check(p: SignedPlugin, keys: &[[u8; 32]]) -> Result<SignedPlugin> {
     if p.grant != GRANT_FULL && !p.grant.is_empty() {
         return Err(CoreError::invalid("The plugin asks for an access level this Siakap doesn't know."));
     }
-    if p.grant == GRANT_FULL && p.signature.is_empty() {
-        return Err(CoreError::invalid("This plugin asks for full access, so it must be signed by your team. It was not installed."));
-    }
     if !p.signature.is_empty() {
         verify(&p, keys)?;
     }
@@ -217,12 +214,12 @@ mod tests {
     }
 
     #[test]
-    fn unsigned_plugins_are_limited_only() {
+    fn unsigned_plugins_install_and_unknown_levels_are_refused() {
         let js = "// @name Hello\n// @version 1.0\n// @author Me\nsiakap.toast('hi')";
         let p = parse_and_verify(js, &[]).unwrap();
         assert_eq!((p.name.as_str(), p.version.as_str(), p.author.as_str(), p.grant.as_str()), ("Hello", "1.0", "Me", ""));
-        // Asking for full access without a signature is refused, as is an unknown level.
-        assert!(parse_and_verify(&format!("// @grant full\n{js}"), &[[1u8; 32]]).is_err());
+        // Unsigned full access is allowed (the app warns before installing); an unknown level isn't.
+        assert_eq!(parse_and_verify(&format!("// @grant full\n{js}"), &[[1u8; 32]]).unwrap().grant, "full");
         assert!(parse_and_verify(&format!("// @grant root\n{js}"), &[]).is_err());
         // Missing metadata.
         assert!(parse_and_verify("siakap.toast('hi')", &[]).is_err());

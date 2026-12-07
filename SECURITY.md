@@ -79,27 +79,27 @@ img-src 'self' data:; connect-src ipc: http://ipc.localhost
 ```
 
 `siakapplugin:` is the app's own protocol for in-house plugins. It serves a plugin only while the vault is unlocked
-and that plugin is switched on. Plugins come in two levels:
+and that plugin is switched on.
 
-- **Limited** (any plugin file, signed or not). It runs in a sandboxed frame (`sandbox="allow-scripts"`, so an opaque
-  origin, plus its own CSP `default-src 'none'` with scripts only from `siakapplugin:`). It can't read or change the
-  app window, navigate it, or make any network request. Backend calls from it are refused: the IPC needs the app's
-  origin, and the frame's is opaque. It can only ask the app, by message, to add up to 8 rail buttons, show a message
-  labelled with the plugin's name, receive app event names (no details), and type text into the focused terminal.
-  Control characters are stripped from that text, and text with a line break is shown to the user and typed only if
-  they confirm. Typed text can still run once the user presses Enter, so limited plugins should come from people you
-  trust.
-- **Full access** (`// @grant full`). It runs in the app window with everything the app can do. It needs one of:
-  - a `.siakap-plugin` file signed with Ed25519 by a key built into this build (`core/plugin-keys.txt`). The signature
-    covers the name, version, author, description, access level and code. The backend checks it when the file is
-    opened, when it is installed, and each time the code is served, so a changed file, a file signed by another key,
-    a changed access level, or code changed in the vault later is refused. The private signing key stays with whoever
-    signs (`~/.siakap/plugin-key.pem` by default, outside the project) and is never in this repository.
-  - the maintainer password, for plugins pasted in by the maintainer (checked by the backend, the same slow Argon2id as
-    the vault).
+**Installed plugins have full access**, like extensions in other apps: they run in the app window and can do everything
+the app can, including running commands on the PC and in WSL (`plugin_run`: one command through the chosen shell, with a
+time limit, refused unless a full-access plugin is switched on), using sessions and saved passwords, and reading and
+typing in terminals. Before installing, Siakap shows a full-access warning and whether the file is signed. This is a
+deliberate trade-off chosen by the owner: a plugin is as trusted as any program you run, so install only plugins from
+people you trust, and read unsigned ones first.
+
+- A `.siakap-plugin` file signed with Ed25519 by a key built into this build (`core/plugin-keys.txt`) is marked as
+  signed by your team. The signature covers the name, version, author, description, access level and code, and the
+  backend checks it when the file is opened, when it is installed, and each time the code is served, so a signed file
+  that was changed, or one signed by another key, is refused. The private signing key stays with whoever signs
+  (`~/.siakap/plugin-key.pem` by default, outside the project) and is never in this repository.
+- Plugins installed by earlier versions as *limited* keep running in the sandboxed frame (`sandbox="allow-scripts"`,
+  opaque origin, CSP `default-src 'none'`) until they are installed again.
+- Plugins pasted in by the maintainer need the maintainer password (checked by the backend, the same slow Argon2id as
+  the vault).
 
 An unsigned file can't replace a signed plugin. Holding Shift while unlocking starts without plugins. Anyone who holds a
-signing key can make full-access plugins that every copy of that build trusts; if a key leaks, remove its line from
+signing key can make plugins that every copy of that build shows as signed by your team; if a key leaks, remove its line from
 `core/plugin-keys.txt` and release a new version.
 
 What isn't verified: the sandbox was tested on Linux (WebKitGTK). On Windows, WebView2 also puts Tauri's IPC script

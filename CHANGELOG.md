@@ -6,6 +6,12 @@ from this file.
 
 ## [Unreleased]
 
+### Changed
+- **Plugins work like extensions in other apps.** Any plugin file installs after a full-access warning (signed ones
+  say they're from your team). Plugins can now have their own side panel (`siakap.panel`) and run a command in the
+  background and read its output (`siakap.run`), so a status monitor no longer types into your terminal. Reinstall a
+  plugin installed as *limited* to give it full access.
+
 ## [0.16.0] - 2026-12-07
 
 ### Added
