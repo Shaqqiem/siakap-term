@@ -12,6 +12,10 @@ from this file.
   background and read its output (`siakap.run`), so a status monitor no longer types into your terminal. Reinstall a
   plugin installed as *limited* to give it full access.
 
+### Fixed
+- Opening a workspace ran the startup commands of only one session; the others were refused because a macro was
+  already running. Each session's startup commands now wait their turn.
+
 ## [0.16.0] - 2026-12-07
 
 ### Added

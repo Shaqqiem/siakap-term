@@ -1630,6 +1630,12 @@ tabs.onConnected = async (pane) => {
   } catch (e) {
     return toast(messageOf(e), "error");
   }
+  // One macro runs at a time: a workspace connects several sessions at once, so wait our turn
+  // (run() marks itself busy before its first await, so two waiters can't both start).
+  while (runner.busy) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (!valid() || !tabs.settings.startupMacrosEnabled) return;
+  }
   await runner.run({ name: `Startup: ${ses.name}`, script }, pane, { quiet: true });
 };
 
