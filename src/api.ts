@@ -338,6 +338,8 @@ export const api = {
     invoke<string>("session_save", { input: { session, password, clearPassword } }),
   sessionDelete: (id: string) => invoke<void>("session_delete", { id }),
   sessionsEnableStartup: (ids: string[]) => invoke<number>("sessions_enable_startup", { ids }),
+  /** Save one password for several SSH sessions; it is never sent back. */
+  sessionsSetPassword: (ids: string[], password: string) => invoke<number>("sessions_set_password", { ids, password }),
   foldersSave: (kind: "sessions" | "macros", folders: string[]) => invoke<void>("folders_save", { kind, folders }),
 
   macrosList: () => invoke<Macro[]>("macros_list"),

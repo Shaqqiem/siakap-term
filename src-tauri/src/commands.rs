@@ -404,6 +404,28 @@ pub fn session_save(st: State<'_, AppState>, input: SessionInput) -> Res<String>
     })
 }
 
+/// Save one password for several SSH sessions (after an import, where many
+/// sessions share a login). Returns how many got it; the password never goes back.
+#[tauri::command]
+pub fn sessions_set_password(st: State<'_, AppState>, ids: Vec<String>, password: String) -> Res<usize> {
+    let password = Zeroizing::new(password);
+    if password.is_empty() {
+        return Err(CoreError::invalid("Enter a password."));
+    }
+    st.vault().update(|d| {
+        let ids: Vec<String> = d
+            .sessions
+            .iter()
+            .filter(|s| s.kind == SessionKind::Ssh && ids.contains(&s.id))
+            .map(|s| s.id.clone())
+            .collect();
+        for id in &ids {
+            d.secrets.insert(id.clone(), SessionSecret { password: Some(password.to_string()) });
+        }
+        Ok(ids.len())
+    })
+}
+
 /// Turn on the startup commands of the given sessions (after an import).
 #[tauri::command]
 pub fn sessions_enable_startup(st: State<'_, AppState>, ids: Vec<String>) -> Res<usize> {

@@ -65,6 +65,11 @@ pub struct Session {
     pub tags: Vec<String>,
     pub environment: String,
     pub color: String,
+    /// MobaXterm login macro this imported session waits for: it becomes the
+    /// startup commands once a macro with that name is imported. Cleared when
+    /// the session is edited.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub moba_macro: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -185,6 +190,7 @@ impl Default for Session {
             tags: Vec::new(),
             environment: String::new(),
             color: String::new(),
+            moba_macro: String::new(),
         }
     }
 }

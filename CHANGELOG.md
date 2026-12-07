@@ -20,6 +20,10 @@ from this file.
   `scripts/plugin-sign.mjs` makes your signing key, adds it to the build, and signs plugins.
 
 ### Fixed
+- **MobaXterm import keeps login macros and asks for passwords.** Sessions imported before their macros file now get
+  their login macros when the macros arrive, and importing the sessions file again fills in startup commands an earlier
+  import missed. Because MobaXterm's export files never hold passwords, the import summary now asks for each login's
+  password once and saves it, encrypted, for every session that shares that login.
 - The terminal's last line (where you type) could sit half under the status bar. The terminal now fits the space
   inside its padding.
 

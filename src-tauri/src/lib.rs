@@ -263,6 +263,7 @@ pub fn run() {
             commands::session_delete,
             commands::sessions_delete_many,
             commands::sessions_enable_startup,
+            commands::sessions_set_password,
             commands::folders_save,
             commands::macros_list,
             commands::macro_save,

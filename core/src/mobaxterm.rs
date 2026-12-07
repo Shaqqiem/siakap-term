@@ -219,7 +219,7 @@ pub fn import(text: &str, d: &mut VaultData, shells: &[String]) -> Result<MobaRe
                 continue;
             }
             if let Some(s) = session_from_line(key.trim(), value, &folder, shells, d, &mut rep) {
-                let dup = d.sessions.iter().any(|x| {
+                let existing = d.sessions.iter_mut().find(|x| {
                     x.kind == s.kind
                         && x.name == s.name
                         && x.host == s.host
@@ -227,7 +227,17 @@ pub fn import(text: &str, d: &mut VaultData, shells: &[String]) -> Result<MobaRe
                         && x.user == s.user
                         && x.serial.port == s.serial.port
                 });
-                if dup {
+                if let Some(x) = existing {
+                    // Imported before without its startup commands (or by an older version): add them now.
+                    if x.startup_script.trim().is_empty() && (!s.startup_script.is_empty() || !s.moba_macro.is_empty())
+                    {
+                        x.startup_script = s.startup_script;
+                        x.startup_enabled = false;
+                        x.moba_macro = s.moba_macro;
+                        if !x.startup_script.is_empty() {
+                            rep.startup_session_ids.push(x.id.clone());
+                        }
+                    }
                     rep.duplicates += 1;
                 } else {
                     if !s.startup_script.is_empty() {
@@ -239,8 +249,27 @@ pub fn import(text: &str, d: &mut VaultData, shells: &[String]) -> Result<MobaRe
             }
         }
     }
+    link_waiting_sessions(d, &mut rep);
     rep.startup_disabled = rep.startup_session_ids.len();
     Ok(rep)
+}
+
+/// Sessions imported before the macros they use get those macros now, so
+/// the sessions and macros files can be imported in either order.
+fn link_waiting_sessions(d: &mut VaultData, rep: &mut MobaReport) {
+    for s in d.sessions.iter_mut().filter(|s| !s.moba_macro.is_empty()) {
+        let Some(m) = d.macros.iter().find(|m| m.name.eq_ignore_ascii_case(&s.moba_macro)) else { continue };
+        s.moba_macro.clear();
+        if s.kind == SessionKind::Serial || crate::macros::check(&m.script).is_err() {
+            continue;
+        }
+        s.startup_script =
+            if s.startup_script.is_empty() { m.script.clone() } else { format!("{}\n{}", s.startup_script, m.script) };
+        s.startup_enabled = false;
+        if !rep.startup_session_ids.contains(&s.id) {
+            rep.startup_session_ids.push(s.id.clone());
+        }
+    }
 }
 
 fn import_macro(
@@ -384,9 +413,10 @@ fn session_from_line(
             Some(m) => m.script.clone(),
             None => {
                 rep.needs_review.push(format!(
-                    "{} (uses MobaXterm macro \"{which}\": import your .mxtmacros file together with this one)",
+                    "{} (uses MobaXterm macro \"{which}\": it links by itself when you import your .mxtmacros file)",
                     s.name
                 ));
+                s.moba_macro = unescape(which);
                 String::new()
             }
         }
@@ -525,6 +555,31 @@ mod tests {
         let mut fresh = VaultData::default();
         let r2 = import(REAL_SESSIONS, &mut fresh, &shells).unwrap();
         assert!(r2.needs_review.iter().any(|x| x.contains("Start")));
+    }
+
+    #[test]
+    fn sessions_imported_before_their_macros_get_them_later() {
+        let shells = vec!["pwsh".to_string()];
+        // Sessions first: "Start" isn't known yet, the execute command is kept.
+        let mut d = VaultData::default();
+        import(REAL_SESSIONS, &mut d, &shells).unwrap();
+        assert_eq!((d.sessions[1].startup_script.as_str(), d.sessions[1].moba_macro.as_str()), ("tool-cli", "Start"));
+        let r = import(REAL_MACROS, &mut d, &shells).unwrap();
+        let tool = &d.sessions[1];
+        assert_eq!(tool.startup_script, "tool-cli\n@wait 3000\npin");
+        assert!(!tool.startup_enabled && tool.moba_macro.is_empty());
+        assert_eq!(r.startup_session_ids, vec![tool.id.clone()]);
+
+        // A session imported by an older version without its commands gets them on re-import.
+        let mut d = VaultData::default();
+        import(REAL_MACROS, &mut d, &shells).unwrap();
+        import(REAL_SESSIONS, &mut d, &shells).unwrap();
+        d.sessions[1].startup_script.clear();
+        let again = import(REAL_SESSIONS, &mut d, &shells).unwrap();
+        assert_eq!((again.sessions, again.startup_session_ids.len()), (0, 1));
+        assert_eq!(d.sessions[1].startup_script, "tool-cli\n@wait 3000\npin");
+        // Ones that kept their commands are left alone.
+        assert_eq!(d.sessions[2].startup_script, "login\n@wait 1000\nproxy");
     }
 
     #[test]

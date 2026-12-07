@@ -10,7 +10,7 @@ import { icon } from "./icons";
 import { check, explain, inputNames, MacroError, validateInputName } from "./macros";
 import { pasteButton, type MacroRunner } from "./runner";
 import type { Sidebar } from "./sidebar";
-import { $, confirmDialog, enableDrag, field, fill as fillEl, h, modal, select, showMenu, toast, type MenuEntry } from "./ui";
+import { $, confirmDialog, enableDrag, field, fill as fillEl, h, modal, promptDialog, select, showMenu, toast, type MenuEntry } from "./ui";
 
 const CLOSED_KEY = "siakap.closedMacroFolders";
 
@@ -523,6 +523,32 @@ export class MacroPanel {
         toast(messageOf(e), "error");
       }
     });
+    // SSH sessions with no saved password, grouped by login, so a shared login is typed once.
+    const logins = new Map<string, string[]>();
+    for (const s of this.sb.sessions) {
+      if (s.kind !== "ssh" || s.hasPassword || !s.user || s.keyPath || !(s.auth === "auto" || s.auth === "password")) continue;
+      const k = `${s.user}@${s.host}:${s.port}`;
+      logins.set(k, [...(logins.get(k) ?? []), s.id]);
+    }
+    const pwBtn = h("button", {}, `Save passwords (${plural(logins.size, "login")})`);
+    pwBtn.addEventListener("click", async () => {
+      let n = 0;
+      for (const [login, ids] of logins) {
+        const pw = await promptDialog(`Password for ${login}`, `Used by ${plural(ids.length, "session")}. Leave it empty to skip.`, { password: true, okLabel: "Save" });
+        if (pw === null) break;
+        if (!pw) continue;
+        try {
+          n += await api.sessionsSetPassword(ids, pw);
+          logins.delete(login);
+        } catch (e) {
+          toast(messageOf(e), "error");
+        }
+      }
+      if (n) toast(`Password saved for ${plural(n, "session")}.`, "ok");
+      pwBtn.textContent = logins.size ? `Save passwords (${plural(logins.size, "login")})` : "Passwords saved";
+      pwBtn.disabled = !logins.size;
+      await this.sb.reload();
+    });
     return modal<void>(
       r.source === "mobaxterm" ? "MobaXterm import finished" : "Import finished",
       (close) => ({
@@ -540,13 +566,20 @@ export class MacroPanel {
             ? h(
                 "div",
                 { class: "callout" },
-                h("p", {}, `${plural(r.startupSessionIds.length, "session")} had a login macro or "execute command". It was imported as startup commands, switched off for safety. Check one or two (edit a session > Advanced settings), then turn them all on:`),
+                h("p", {}, `${plural(r.startupSessionIds.length, "session")} had a login macro or "execute command". They came across as startup commands but stay switched off until you turn them on, so nothing runs unchecked. Check one or two (edit a session > Advanced settings), then turn them all on:`),
                 enableBtn,
               )
             : null,
           r.needsReview.length ? h("div", {}, h("p", {}, "Please check:"), h("ul", { class: "review-list" }, ...r.needsReview.map((x) => h("li", {}, x)))) : null,
           failed.length ? h("div", { class: "error" }, failed.join("\n")) : null,
-          r.source === "mobaxterm" ? h("p", { class: "muted small" }, "Passwords saved in MobaXterm aren't imported; you'll be asked when you first connect, and can save them in Siakap.") : null,
+          r.source === "mobaxterm" && logins.size
+            ? h(
+                "div",
+                { class: "callout" },
+                h("p", {}, "MobaXterm keeps passwords out of its export files, so they can't come across. Type each login's password once here and Siakap saves it, encrypted, for every session that uses that login:"),
+                pwBtn,
+              )
+            : null,
         ),
         actions: [h("button", { class: "primary", onclick: () => close() }, "Done")],
       }),
