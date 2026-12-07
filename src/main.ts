@@ -30,6 +30,7 @@ import { TabManager, chooseShell, type Pane, type Slot, type Where } from "./tab
 import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpen, modal, promptDialog, showMenu, toast } from "./ui";
 import { icon } from "./icons";
 import { workspaceColour, workspaceSessions } from "./workspace";
+import { closeTaskView, openTaskView } from "./taskview";
 import { devAddDialog, renderRailButtons } from "./devmode";
 import { loadPlugins, skipPluginsOnce } from "./plugins";
 import { APP_VERSION, FIRST_SEEN, compareVersions, markSeen, pendingTour, readSeen, runTour, stepsSince, tourRunning, type TourStep } from "./tour";
@@ -474,8 +475,8 @@ const ALL_STEPS: TourStep[] = [
   },
   {
     since: "0.14.0",
-    title: "Workspaces",
-    text: "Save the tab you have open, splits and all, as a workspace, and open it again from here. Terminals, PowerShell and WSL panes start by themselves; SSH panes wait until you press R.",
+    title: "Desktops",
+    text: "Like desktops in Windows: each one has its own tabs. Click here to see them all, add a desktop, or drag a tab onto another desktop. Ctrl+Alt+Left and Right switch desktops. Saved split layouts are in here too.",
     target: "#btn-workspace",
   },
   {
@@ -905,6 +906,7 @@ let passwordless = false;
 let rememberAvailable = false;
 
 function showLock(mode: "create" | "unlock" | "open", hint = "") {
+  closeTaskView(); // its previews show terminal text
   tabs.setVaultLocked(true);
   screensaver.stop();
   runner.stop("the vault was locked");
@@ -1393,30 +1395,37 @@ async function quickConnect() {
 async function saveWorkspace() {
   const root = tabs.snapshotWorkspace();
   if (!root) return toast("Open a terminal tab first.", "info");
-  const name = await promptDialog("Save workspace", "Workspace name", { okLabel: "Save", hint: "Only the layout and saved session references are stored." });
+  const name = await promptDialog("Save tab layout", "Layout name", { okLabel: "Save", hint: "Only the layout and saved session references are stored." });
   if (name === null || !$('lock').classList.contains('hidden')) return;
-  try { await api.workspaceSave(name, root); showWorkspace(name.trim() || name); toast("Workspace saved.", "ok"); }
+  try { await api.workspaceSave(name, root); toast("Layout saved. Open it from the desktop switcher, Saved layouts.", "ok"); }
   catch (e) { toast(messageOf(e), "error"); }
 }
 
-/** The workspace switcher at the start of the tab bar: which one you opened last. */
-function showWorkspace(name: string | null) {
+/** The desktop switcher at the start of the tab bar shows the current desktop. */
+function showDesk() {
   const b = $("btn-workspace");
-  b.querySelector<HTMLElement>(".ws-dot")!.style.background = name ? workspaceColour(name) : "";
-  b.querySelector(".ws-name")!.textContent = name ?? "Workspace";
-  b.classList.toggle("none", !name);
+  const d = tabs.desks.find((x) => x.id === tabs.desk);
+  b.querySelector<HTMLElement>(".ws-dot")!.style.background = tabs.desks.length > 1 && d ? workspaceColour(d.name) : "";
+  b.querySelector(".ws-name")!.textContent = d?.name ?? "Desktop 1";
+  b.classList.toggle("none", tabs.desks.length < 2);
 }
-$("btn-workspace").addEventListener("click", async (ev) => {
+tabs.onDeskChange = showDesk;
+const taskView = () => openTaskView(tabs, { savedLayouts: () => void savedLayoutsMenu() });
+$("btn-workspace").addEventListener("click", () => taskView());
+
+async function savedLayoutsMenu() {
+  const ev = new KeyboardEvent("keydown");
+  $("btn-workspace").focus();
   let items: Awaited<ReturnType<typeof api.workspacesList>> = [];
   try { items = await api.workspacesList(); } catch (e) { return toast(messageOf(e), "error"); }
   if (!$('lock').classList.contains('hidden')) return;
   const count = (n: number) => (n === 1 ? "1 pane" : `${n} panes`);
   showMenu(ev, [
-    ...items.map((w) => ({ label: w.name, dot: workspaceColour(w.name), hint: count(workspaceSessions(w.root)), action: () => { leavePage(); tabs.restoreWorkspace(w.name, w.root, sidebar.sessions); showWorkspace(w.name); } })),
-    { label: items.length ? "Save the current tab as a workspace..." : "Save the current tab as your first workspace...", action: () => saveWorkspace() },
-    ...(items.length ? [{ label: "Manage workspaces...", action: () => manageWorkspaces() }] : []),
+    ...items.map((w) => ({ label: w.name, dot: workspaceColour(w.name), hint: count(workspaceSessions(w.root)), action: () => { leavePage(); tabs.restoreWorkspace(w.name, w.root, sidebar.sessions); } })),
+    { label: items.length ? "Save the current tab's layout..." : "Save the current tab's layout as your first...", action: () => saveWorkspace() },
+    ...(items.length ? [{ label: "Manage saved layouts...", action: () => manageWorkspaces() }] : []),
   ]);
-});
+}
 
 async function manageWorkspaces() {
   try {
@@ -1435,7 +1444,7 @@ async function manageWorkspaces() {
     if (!item) return;
     if (choice.remove) {
       if (await confirmDialog("Delete workspace?", "Saved sessions will not be deleted.", "Delete") && $('lock').classList.contains('hidden')) await api.workspaceDelete(item.id);
-    } else { leavePage(); tabs.restoreWorkspace(item.name, item.root, sidebar.sessions); showWorkspace(item.name); }
+    } else { leavePage(); tabs.restoreWorkspace(item.name, item.root, sidebar.sessions); }
   } catch (e) { toast(messageOf(e), "error"); }
 }
 
@@ -1451,7 +1460,9 @@ function commandPalette() {
     { group: C, icon: "split-v", keys: "splitV", label: "Split top and bottom", run: () => layout("v") },
     { group: C, icon: "grid", keys: "grid", label: "Split into four panes", run: () => layout("grid") },
     { group: C, icon: "keyboard", label: tabs.broadcastActive ? "Disarm broadcast input" : "Broadcast input", run: () => tabs.configureBroadcast() },
-    { group: C, icon: "folder-plus", label: "Save workspace", run: () => saveWorkspace() },
+    { group: C, icon: "grid", keys: "taskView", label: "Show all desktops", run: () => taskView() },
+    { group: C, icon: "plus", label: "New desktop", run: () => tabs.newDesk() },
+    { group: C, icon: "folder-plus", label: "Save tab layout", run: () => saveWorkspace() },
     { group: C, icon: "folder", label: "Workspaces", run: () => manageWorkspaces() },
     { group: C, icon: "chevron-right", keys: "nextTab", label: "Next tab", run: () => tabs.cycle(1) },
     { group: C, icon: "chevron-right", flip: true, keys: "prevTab", label: "Previous tab", run: () => tabs.cycle(-1) },
@@ -1496,6 +1507,8 @@ window.addEventListener("keydown", (e) => {
   else if (act === "closePane") (e.preventDefault(), tabs.focusedPane && void tabs.closePane(tabs.focusedPane));
   else if (act === "nextPane" || act === "prevPane") (e.preventDefault(), tabs.cyclePane(act === "prevPane" ? -1 : 1));
   else if (act === "nextTab" || act === "prevTab") (e.preventDefault(), tabs.cycle(act === "prevTab" ? -1 : 1));
+  else if (act === "nextDesk" || act === "prevDesk") (e.preventDefault(), tabs.stepDesk(act === "prevDesk" ? -1 : 1));
+  else if (act === "taskView") (e.preventDefault(), taskView());
   else if (e.key === "Escape" && runner.busy) runner.stop("stopped with Esc");
 });
 

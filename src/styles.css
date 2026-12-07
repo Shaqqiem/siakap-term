@@ -220,7 +220,7 @@ kbd { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px;
 .divider:hover { background: var(--accent); }
 .pane { position: relative; padding: var(--term-pad, 6px); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid transparent; }
 .split .pane.focused { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.pane .xterm { height: 100%; }
+.pane-term, .pane .xterm { height: 100%; }
 /* xterm paints its viewport black by default; match the terminal theme instead. */
 .pane, .pane .xterm, .pane .xterm-viewport { background-color: var(--term-bg) !important; }
 .pane .xterm { --vscode-scrollbar-shadow: transparent; }
@@ -852,3 +852,33 @@ details.organise > summary .muted { font-weight: 400; }
 .plugin-actions { display: flex; gap: 8px; align-items: center; }
 .plugin-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 4px 0; }
 .plugin-code { width: 100%; font-family: var(--mono, monospace); font-size: 12px; resize: vertical; }
+
+/* ---------------------------------------------------------------- desktops overview (Task View) */
+.taskview { position: fixed; inset: 0; z-index: 900; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; padding: 24px 32px; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); }
+.tv-top { display: flex; align-items: center; gap: 12px; }
+.tv-title { margin: 0 auto 0 0; font-size: 16px; font-weight: 500; }
+.tv-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; gap: 16px; overflow: auto; padding: 4px; }
+.tv-empty { color: var(--muted); }
+.tv-tab { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 0; text-align: left; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg); cursor: pointer; touch-action: none; }
+.tv-tab:hover, .tv-tab:focus-visible { border-color: var(--accent); }
+.tv-tab.current { box-shadow: 0 0 0 2px var(--accent); }
+.tv-tab.dragging { opacity: .4; }
+.tv-tab-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
+.tv-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-preview { margin: 0; height: 132px; overflow: hidden; padding: 8px; border-radius: 8px; background: var(--term-bg); color: var(--term-fg, var(--fg)); font: 10px/13px var(--mono, monospace); white-space: pre; }
+.tv-desks { display: flex; gap: 12px; overflow-x: auto; padding: 12px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line); }
+.tv-desk { position: relative; flex: none; width: 184px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+.tv-desk.shown { border-color: var(--muted); }
+.tv-desk.current { box-shadow: 0 0 0 2px var(--accent); }
+.tv-desk.drop { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+.tv-desk-main { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 8px; text-align: left; border: 0; background: none; color: var(--fg); cursor: pointer; border-radius: 10px; }
+.tv-desk-name { font-size: 12px; font-weight: 500; padding-right: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-desk-thumb { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; height: 64px; overflow: hidden; padding: 4px; border-radius: 6px; background: var(--term-bg); }
+.tv-mini { overflow: hidden; padding: 2px 4px; border-radius: 3px; font-size: 9px; line-height: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); background: var(--bg2); }
+.tv-desk-count { font-size: 11px; }
+.tv-desk-tools { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; opacity: 0; }
+.tv-desk:hover .tv-desk-tools, .tv-desk:focus-within .tv-desk-tools { opacity: 1; }
+.tv-new { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 112px; color: var(--muted); border-style: dashed; cursor: pointer; font-size: 12px; }
+.tv-new:hover, .tv-new:focus-visible { color: var(--fg); border-color: var(--accent); }
+.tv-ghost { position: fixed; top: 0; left: 0; z-index: 2; pointer-events: none; padding: 4px 10px; border-radius: 6px; background: var(--accent); color: var(--accent-fg, #fff); font-size: 12px; }
+@media (max-width: 640px) { .taskview { padding: 16px; } }

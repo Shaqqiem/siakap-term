@@ -7,11 +7,19 @@ from this file.
 ## [Unreleased]
 
 ### Added
+- **Desktops.** Like desktops in Windows: each desktop has its own tabs, and the others keep running. The switcher
+  left of the tabs (Ctrl+Alt+Up) opens an overview with every desktop along the bottom, *New desktop*, and the chosen
+  desktop's tabs as live previews. Drag a tab onto a desktop to move it. Ctrl+Alt+Left/Right switch desktops. Saved
+  split layouts (the old workspaces) are under *Saved layouts...* in the overview.
 - **Plugins from your team.** *Settings → Security → Plugins* installs plugin files. A plain `.js` plugin installs as
   *limited*: it runs sandboxed and can add rail buttons, show messages and type into the focused terminal (asking
   first for anything with a line break), with no access to your sessions, passwords or files. A plugin that needs
   full access must be signed by your team; Siakap refuses it if it was changed or signed by anyone else.
   `scripts/plugin-sign.mjs` makes your signing key, adds it to the build, and signs plugins.
+
+### Fixed
+- The terminal's last line (where you type) could sit half under the status bar. The terminal now fits the space
+  inside its padding.
 
 ## [0.15.0] - 2026-12-04
 

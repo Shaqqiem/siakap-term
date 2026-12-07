@@ -7,6 +7,9 @@ import { isMac } from "./platform.ts";
 export type ActionId =
   | "palette"
   | "newTab"
+  | "taskView"
+  | "nextDesk"
+  | "prevDesk"
   | "splitH"
   | "splitV"
   | "grid"
@@ -43,6 +46,9 @@ export const ACTIONS: Action[] = [
   { id: "prevPane", label: "Previous pane", keys: [] },
   { id: "nextTab", label: "Next tab", keys: ["Ctrl+Tab"] },
   { id: "prevTab", label: "Previous tab", keys: ["Ctrl+Shift+Tab"] },
+  { id: "taskView", label: "Show all desktops", keys: ["Ctrl+Alt+Up"] },
+  { id: "nextDesk", label: "Next desktop", keys: ["Ctrl+Alt+Right"] },
+  { id: "prevDesk", label: "Previous desktop", keys: ["Ctrl+Alt+Left"] },
   // Ctrl+C only copies when text is selected; otherwise it still reaches the
   // terminal (stopping the running program). See Tabs.keyHandler.
   { id: "copy", label: "Copy the selection", keys: ["Ctrl+C", "Ctrl+Shift+C"], terminal: true },

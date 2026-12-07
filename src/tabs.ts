@@ -125,6 +125,16 @@ export interface Tab {
   customTitle?: string;
   /** A bell rang while the tab was in the background. */
   bell?: boolean;
+  /** Which desktop (`Desk.id`) the tab is on. */
+  desk: number;
+}
+
+/** A virtual desktop: its own set of tabs, like Windows' Task View desktops. */
+export interface Desk {
+  id: number;
+  name: string;
+  /** The tab last shown on it. */
+  last?: Tab;
 }
 
 /** A non-terminal tab, such as Settings. */
@@ -186,8 +196,13 @@ function panesOf(n: SplitNode): Pane[] {
 }
 
 export class TabManager {
+  /** Every tab on every desktop; the tab bar shows the current desktop's. */
   tabs: Tab[] = [];
   active: Tab | null = null;
+  desks: Desk[] = [{ id: 1, name: "Desktop 1" }];
+  desk = 1;
+  /** Set by main.ts: the current desktop or the list of desktops changed. */
+  onDeskChange: () => void = () => {};
   settings!: Settings;
   private vaultLocked = false;
   private connectionScope = new ConnectionScope();
@@ -270,7 +285,7 @@ export class TabManager {
     if (this.active) this.activate(this.active);
     else if (this.pages.length) this.activatePage(this.pages[this.pages.length - 1]);
     else {
-      $("empty").classList.toggle("hidden", this.tabs.length > 0);
+      $("empty").classList.toggle("hidden", this.deskTabs().length > 0);
       this.renderTabs();
       this.onPageChange(null);
     }
@@ -428,7 +443,11 @@ export class TabManager {
     const pane: Pane = { attempt: new ConnectionAttempt(), search, uid: uidSeq++, termId: null, term, fit, el, kind, title, status: "connecting", tab: tab as Tab, disposed: false, pending: [], cmd: null, tail: "", decoder: new TextDecoder() };
     this.attachStatus(pane);
 
-    term.open(el);
+    // The fit measures its parent's height, which with border-box includes the
+    // pane's padding and border: a bare inner box keeps the last row on screen.
+    const host = h("div", { class: "pane-term" });
+    el.append(host);
+    term.open(host);
     attachTouch({
       element: term.element!,
       focus: () => term.focus(),
@@ -1247,7 +1266,7 @@ export class TabManager {
   restoreWorkspace(name: string, root: WorkspaceNode, sessions: RedactedSession[]) {
     if (this.vaultLocked || !validWorkspace(root)) return toast("Cannot restore this workspace.", "error");
     const tab: Tab = { uid: uidSeq++, root: null as unknown as SplitNode, focused: null as unknown as Pane,
-      el: h("div", { class: "tab-content" }), tabEl: h("div", { class: "tab" }), customTitle: name };
+      el: h("div", { class: "tab-content" }), tabEl: h("div", { class: "tab" }), customTitle: name, desk: this.desk };
     const shells: Pane[] = [];
     const build = (n: WorkspaceNode): SplitNode => {
       if (n.type === "split") return { ...n, a: build(n.a), b: build(n.b) };
@@ -1309,6 +1328,7 @@ export class TabManager {
         focused: pane,
         el: h("div", { class: "tab-content" }),
         tabEl: h("div", { class: "tab" }),
+        desk: this.desk,
       };
       pane.tab = tab;
       play("open");
@@ -1548,22 +1568,118 @@ export class TabManager {
     }
     this.active = tab;
     tab.bell = false;
+    const deskChanged = tab.desk !== this.desk;
+    this.desk = tab.desk;
+    const d = this.desks.find((x) => x.id === tab.desk);
+    if (d) d.last = tab;
     const hadPage = !!this.activePage;
     this.activePage = null;
     if (hadPage) this.onPageChange(null);
     for (const x of this.pages) x.el.classList.add("hidden");
     for (const t of this.tabs) t.el.classList.toggle("hidden", t !== tab);
-    $("empty").classList.toggle("hidden", this.tabs.length > 0);
+    $("empty").classList.add("hidden");
     this.renderTab(tab);
     this.renderTabs();
     requestAnimationFrame(() => tab.focused.term.focus());
     this.emitFocus();
+    if (deskChanged) this.onDeskChange();
   }
 
   cycle(delta: number) {
-    if (!this.active || this.tabs.length < 2) return;
-    const i = this.tabs.indexOf(this.active);
-    this.activate(this.tabs[(i + delta + this.tabs.length) % this.tabs.length]);
+    const list = this.deskTabs();
+    if (!this.active || list.length < 2) return;
+    const i = list.indexOf(this.active);
+    this.activate(list[(i + delta + list.length) % list.length]);
+  }
+
+  /** The tabs on a desktop (the current one by default), in tab-bar order. */
+  deskTabs(id = this.desk): Tab[] {
+    return this.tabs.filter((t) => t.desk === id);
+  }
+
+  /** Show a desktop: its last tab, or the welcome screen if it has none. */
+  switchDesk(id: number) {
+    const d = this.desks.find((x) => x.id === id);
+    if (!d) return;
+    const list = this.deskTabs(id);
+    const t = d.last && list.includes(d.last) ? d.last : list[list.length - 1];
+    if (t) {
+      if (t !== this.active || this.activePage || id !== this.desk) this.activate(t);
+      return;
+    }
+    this.disarmBroadcast();
+    this.desk = id;
+    this.active = null;
+    if (this.activePage) {
+      this.activePage = null;
+      this.onPageChange(null);
+    }
+    for (const x of this.pages) x.el.classList.add("hidden");
+    for (const x of this.tabs) x.el.classList.add("hidden");
+    $("empty").classList.remove("hidden");
+    this.renderTabs();
+    this.emitFocus();
+    this.onDeskChange();
+  }
+
+  /** Move by `delta` desktops (no wrap, like Windows). */
+  stepDesk(delta: number) {
+    const i = this.desks.findIndex((d) => d.id === this.desk);
+    const next = this.desks[i + delta];
+    if (next) this.switchDesk(next.id);
+  }
+
+  newDesk(): Desk {
+    const id = Math.max(...this.desks.map((d) => d.id)) + 1;
+    const d: Desk = { id, name: `Desktop ${this.desks.length + 1}` };
+    this.desks.push(d);
+    this.switchDesk(id);
+    return d;
+  }
+
+  renameDesk(id: number, name: string) {
+    const d = this.desks.find((x) => x.id === id);
+    if (d && name.trim()) d.name = name.trim().slice(0, 40);
+    this.onDeskChange();
+  }
+
+  /** Close a desktop; its tabs move to the one before it (or after), like Windows. */
+  removeDesk(id: number) {
+    const i = this.desks.findIndex((d) => d.id === id);
+    if (i < 0 || this.desks.length < 2) return;
+    const to = this.desks[i > 0 ? i - 1 : 1];
+    for (const t of this.deskTabs(id)) t.desk = to.id;
+    this.desks.splice(i, 1);
+    if (this.desk === id) this.switchDesk(to.id);
+    else {
+      this.renderTabs();
+      this.onDeskChange();
+    }
+  }
+
+  /** Move a tab to another desktop. The current desktop shows its next tab. */
+  moveTabToDesk(tab: Tab, id: number) {
+    if (tab.desk === id || !this.desks.some((d) => d.id === id)) return;
+    const wasActive = tab === this.active;
+    tab.desk = id;
+    const d = this.desks.find((x) => x.id === id)!;
+    d.last = tab;
+    if (wasActive) {
+      tab.el.classList.add("hidden");
+      this.switchDesk(this.desk);
+    } else {
+      this.renderTabs();
+      this.onDeskChange();
+    }
+  }
+
+  /** The last lines of a tab's focused pane, for the desktop overview. */
+  previewLines(tab: Tab, n: number): string[] {
+    const b = tab.focused.term.buffer.active;
+    const end = b.baseY + b.cursorY + 1;
+    const out: string[] = [];
+    for (let y = Math.max(0, end - n); y < end; y++) out.push(b.getLine(y)?.translateToString(true) ?? "");
+    return out;
   }
 
   async closePane(pane: Pane) {
@@ -1588,11 +1704,12 @@ export class TabManager {
       tab.el.remove();
       if (this.active === tab) {
         this.active = null;
+        const left = this.deskTabs();
         if (this.activePage) {
           // A page (Settings) is in front: keep it there.
-          if (this.tabs.length) this.active = this.tabs[this.tabs.length - 1];
+          if (left.length) this.active = left[left.length - 1];
           this.emitFocus();
-        } else if (this.tabs.length) this.activate(this.tabs[this.tabs.length - 1]);
+        } else if (left.length) this.activate(left[left.length - 1]);
         else {
           $("empty").classList.remove("hidden");
           this.emitFocus();
@@ -1668,9 +1785,10 @@ export class TabManager {
   onSaveAsSession: (p: Pane, linked: (s: RedactedSession) => void) => void = () => {};
 
   private tabMenu(t: Tab, e: MouseEvent) {
-    const i = this.tabs.indexOf(t);
-    const others = this.tabs.filter((x) => x !== t);
-    const right = this.tabs.slice(i + 1);
+    const list = this.deskTabs(t.desk);
+    const i = list.indexOf(t);
+    const others = list.filter((x) => x !== t);
+    const right = list.slice(i + 1);
     const closed = panesOf(t.root).filter((p) => p.status === "closed" && p.reconnect);
     showMenu(e, [
       { label: "Rename tab...", action: () => this.renameTab(t) },
@@ -1684,6 +1802,8 @@ export class TabManager {
         this.onSaveAsSession(p, (saved) => { p.session = saved; p.title = saved.name; this.renderTabs(); });
       } }]),
       ...(closed.length ? [{ label: "Reconnect", action: () => closed.forEach((p) => this.reconnectPane(p)) }] : []),
+      ...this.desks.filter((d) => d.id !== t.desk).map((d) => ({ label: `Move to ${d.name}`, action: () => this.moveTabToDesk(t, d.id) })),
+      { label: "Move to a new desktop", action: () => { const here = this.desk; const d = this.newDesk(); this.moveTabToDesk(t, d.id); if (here !== d.id) this.activate(t); } },
       { label: "Close tab", danger: true, action: () => this.closeTab(t) },
       { label: "Close other tabs", disabled: !others.length, action: () => this.closeTabs(others) },
       { label: "Close tabs to the right", disabled: !right.length, action: () => this.closeTabs(right) },
@@ -1743,8 +1863,12 @@ export class TabManager {
         window.addEventListener("click", block, true);
         setTimeout(() => window.removeEventListener("click", block, true), 0);
         if (to !== from && to >= 0) {
-          const [moved] = this.tabs.splice(from, 1);
-          this.tabs.splice(to, 0, moved);
+          // The bar shows only this desktop's tabs: reorder them within the full list.
+          const shown = this.deskTabs();
+          const moved = shown[from];
+          const target = shown[to];
+          this.tabs.splice(this.tabs.indexOf(moved), 1);
+          this.tabs.splice(this.tabs.indexOf(target) + (to > from ? 1 : 0), 0, moved);
         }
         this.renderTabs();
       };
@@ -1759,7 +1883,7 @@ export class TabManager {
     const oldFocus = document.activeElement;
     const focusKey = oldFocus instanceof HTMLElement && this.tabbar.contains(oldFocus) ? oldFocus.dataset.tabFocus : undefined;
     this.tabbar.replaceChildren(
-      ...this.tabs.map((t) => {
+      ...this.deskTabs().map((t) => {
         const panes = panesOf(t.root);
         const status: PaneStatus = panes.some((p) => p.status === "connected")
           ? "connected"
