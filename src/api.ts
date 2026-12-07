@@ -45,6 +45,8 @@ export interface Session {
   startupScript: string;
   startupEnabled: boolean;
   startupDir: string;
+  /** SSH: terminal type the server is told (TERM); empty means xterm-256color. */
+  termType?: string;
   /** SSH: id of another saved SSH session to connect through. */
   jumpSession?: string | null;
   forwards?: Forward[];

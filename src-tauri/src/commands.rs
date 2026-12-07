@@ -352,6 +352,10 @@ pub fn session_save(st: State<'_, AppState>, input: SessionInput) -> Res<String>
         macros::check(&session.startup_script)?;
     }
     session.startup_dir = session.startup_dir.trim().to_string();
+    session.term_type = session.term_type.trim().to_string();
+    if !siakap_core::model::valid_term_type(&session.term_type) {
+        return Err(CoreError::invalid("The terminal type is a name like xterm or xterm-256color."));
+    }
     if session.startup_dir.chars().any(char::is_control) {
         return Err(CoreError::invalid("The startup folder must be a single path."));
     }
@@ -1000,7 +1004,7 @@ pub async fn term_open_ssh(
     let generation = st.open_generation()?;
     let prompter = kbd_prompter(app.clone(), generation, prompts.clone());
     let touch = touch_notice(app.clone(), generation, prompts.clone());
-    let (params, forwards) = {
+    let (params, forwards, term) = {
         let v = st.vault();
         let d = v.data()?;
         let s = d.sessions.iter().find(|s| s.id == session_id).ok_or_else(|| CoreError::not_found("session"))?;
@@ -1031,9 +1035,9 @@ pub async fn term_open_ssh(
             chain.push(jid);
             next = j.jump_session.clone();
         }
-        (params, s.forwards.clone())
+        (params, s.forwards.clone(), s.term_type.clone())
     };
-    finish_ssh_open(&st, generation, params, forwards, cols, rows, channel, prompts, touch).await
+    finish_ssh_open(&st, generation, params, forwards, &term, cols, rows, channel, prompts, touch).await
 }
 
 /// Open an unsaved destination without reading saved session credentials.
@@ -1062,7 +1066,7 @@ pub async fn term_open_ssh_quick(
         let v = st.vault();
         connect_params(v.data()?, &session, password.filter(|p| !p.is_empty()), None, &prompter, &touch)
     };
-    finish_ssh_open(&st, generation, params, Vec::new(), cols, rows, channel, prompts, touch).await
+    finish_ssh_open(&st, generation, params, Vec::new(), "", cols, rows, channel, prompts, touch).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1071,6 +1075,7 @@ async fn finish_ssh_open(
     generation: u64,
     params: ConnectParams,
     forwards: Vec<siakap_core::model::Forward>,
+    term: &str,
     cols: u16,
     rows: u16,
     channel: Channel<TermOut>,
@@ -1099,7 +1104,7 @@ async fn finish_ssh_open(
         return Err(e);
     }
     let log = LogSlot::default();
-    let shell = match conn.open_shell(cols, rows, sink_for(channel, log.clone())).await {
+    let shell = match conn.open_shell(term, cols, rows, sink_for(channel, log.clone())).await {
         Ok(shell) => shell,
         Err(e) => {
             conn.disconnect().await;

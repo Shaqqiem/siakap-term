@@ -70,6 +70,15 @@ pub struct Session {
     /// the session is edited.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub moba_macro: String,
+    /// SSH: terminal type the server is told (TERM). Empty means xterm-256color.
+    /// Some programs only use colour for the type they expect, e.g. "xterm".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub term_type: String,
+}
+
+/// A terminal type name like xterm-256color (empty is allowed: the default).
+pub fn valid_term_type(t: &str) -> bool {
+    t.len() <= 32 && t.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -191,6 +200,7 @@ impl Default for Session {
             environment: String::new(),
             color: String::new(),
             moba_macro: String::new(),
+            term_type: String::new(),
         }
     }
 }

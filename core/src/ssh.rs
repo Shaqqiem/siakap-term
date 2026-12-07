@@ -334,10 +334,12 @@ impl SshConnection {
         }
     }
 
-    pub async fn open_shell(self: &Arc<Self>, cols: u16, rows: u16, sink: EventSink) -> Result<SshShell> {
+    /// `term` is the terminal type the server sees (TERM); empty means xterm-256color.
+    pub async fn open_shell(self: &Arc<Self>, term: &str, cols: u16, rows: u16, sink: EventSink) -> Result<SshShell> {
+        let term = if crate::model::valid_term_type(term) && !term.is_empty() { term } else { "xterm-256color" };
         let mut channel = self.handle.channel_open_session().await?;
         channel
-            .request_pty(false, "xterm-256color", cols.clamp(2, 1000) as u32, rows.clamp(2, 1000) as u32, 0, 0, &[])
+            .request_pty(false, term, cols.clamp(2, 1000) as u32, rows.clamp(2, 1000) as u32, 0, 0, &[])
             .await?;
         channel.request_shell(false).await?;
         let (tx, mut rx) = mpsc::unbounded_channel::<ShellCmd>();

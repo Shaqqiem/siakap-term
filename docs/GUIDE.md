@@ -288,6 +288,8 @@ panel and pick both files at once.
   startup commands. They are imported switched off; check one, then turn them all on from the import summary. If you
   import the sessions file before the macros file, the login macros link once the macros arrive. Importing the
   sessions file again fills in startup commands that an earlier import missed.
+- **Terminal type:** each session keeps MobaXterm's terminal type (usually `xterm`), so programs that pick their
+  colours by it look the same as in MobaXterm. Change it under the session's Advanced settings.
 - **Passwords:** MobaXterm keeps passwords out of its export files, so they can't come across. The import summary
   asks once per login (user@host:port) and saves the password, encrypted, for every session that uses it.
 

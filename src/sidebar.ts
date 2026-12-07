@@ -439,6 +439,10 @@ export class Sidebar {
     const host = h("input", { "data-f": "host", value: s.host, spellcheck: "false", placeholder: "e.g. 10.0.0.5 or server.company.local" });
     const port = h("input", { "data-f": "port", type: "number", min: 1, max: 65535, value: s.port || 22 });
     const user = h("input", { "data-f": "user", value: s.user, spellcheck: "false", placeholder: "e.g. admin" });
+    const termTypes: [string, string][] = [["", "xterm-256color (default)"], ["xterm", "xterm (MobaXterm's default)"], ["vt100", "vt100"], ["linux", "linux"]];
+    if (s.termType && !termTypes.some(([v]) => v === s.termType)) termTypes.push([s.termType, s.termType]);
+    const termType = select(termTypes, s.termType ?? "");
+    termType.dataset.f = "term-type";
     const auth = select(
       [
         ["auto", "Automatic (recommended)"],
@@ -516,6 +520,7 @@ export class Sidebar {
       existing?.hasPassword ? h("label", { class: "check span2" }, clearPw, " Forget the saved password") : null,
       h("label", { class: "field span2" }, h("span", {}, "Jump host"), jump, h("small", { class: "muted" }, "Reach this server through another saved SSH session first (like ProxyJump). That session signs in with its own saved password, key or agent.")),
       h("div", { class: "field span2" }, h("span", {}, "Port forwarding"), fwd.el),
+      h("label", { class: "field span2" }, h("span", {}, "Terminal type"), termType, h("small", { class: "muted" }, "What the server is told this terminal is. If a program shows colours in MobaXterm but not here, choose xterm.")),
     );
     const localFields = h("div", {}, field("Program", shell, "For example PowerShell, Command Prompt or a WSL distro."));
     const serialFields = h("div", {});
@@ -540,7 +545,7 @@ export class Sidebar {
       startupFields,
     );
     const nonDefault =
-      !!s.postConnectMacro || !!s.startupScript.trim() || !!s.startupDir || (s.kind === "ssh" && ((s.port && s.port !== 22) || s.auth !== "auto" || !!s.keyPath || !!s.jumpSession || !!s.forwards?.length));
+      !!s.postConnectMacro || !!s.startupScript.trim() || !!s.startupDir || (s.kind === "ssh" && (!!s.termType || (s.port && s.port !== 22) || s.auth !== "auto" || !!s.keyPath || !!s.jumpSession || !!s.forwards?.length));
     if (nonDefault) advanced.open = true;
 
     let sform: SerialForm | null = null;
@@ -596,6 +601,7 @@ export class Sidebar {
             startupScript: startupScript.value,
             startupEnabled: startupEnabled.checked,
             startupDir: startupDir.value,
+            termType: k === "ssh" ? termType.value : "",
             serial: serialCfg,
             jumpSession: k === "ssh" && jump.value ? jump.value : null,
             forwards,

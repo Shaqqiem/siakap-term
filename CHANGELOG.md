@@ -20,6 +20,10 @@ from this file.
   `scripts/plugin-sign.mjs` makes your signing key, adds it to the build, and signs plugins.
 
 ### Fixed
+- **Colours missing in some programs over SSH.** Some programs only colour their output when the server is told the
+  terminal type they expect. Each SSH session now has a *Terminal type* (Advanced settings; default `xterm-256color`),
+  and MobaXterm imports keep MobaXterm's type (`xterm`). Importing a MobaXterm sessions file again fills it in for
+  sessions imported earlier.
 - **MobaXterm import keeps login macros and asks for passwords.** Sessions imported before their macros file now get
   their login macros when the macros arrive, and importing the sessions file again fills in startup commands an earlier
   import missed. Because MobaXterm's export files never hold passwords, the import summary now asks for each login's

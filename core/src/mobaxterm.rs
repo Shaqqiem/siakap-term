@@ -17,6 +17,7 @@
 //! * Serial (type 8): `8%<n>%<speed>%<data bits idx>%<parity>%<stop>%<flow>%<?>%<port text>`,
 //!   speed written with a leading `1` (`1115200` = 115200), data bits 0..3 = 5..8.
 //! * WSL (type 14): field 1 is the distribution (`Default` = the default one).
+//! * Terminal group index 13 is the terminal type (TERM), e.g. `xterm`.
 //! * Terminal group index 22 is the login macro: `<none>`, `<custom macro>` (steps
 //!   in index 23) or the name of a saved macro.
 //! * Macros (`.mxtmacros` or the `[Macros*]` sections of MobaXterm.ini) are
@@ -228,6 +229,9 @@ pub fn import(text: &str, d: &mut VaultData, shells: &[String]) -> Result<MobaRe
                         && x.serial.port == s.serial.port
                 });
                 if let Some(x) = existing {
+                    if x.term_type.is_empty() {
+                        x.term_type = s.term_type.clone();
+                    }
                     // Imported before without its startup commands (or by an older version): add them now.
                     if x.startup_script.trim().is_empty() && (!s.startup_script.is_empty() || !s.moba_macro.is_empty())
                     {
@@ -401,6 +405,12 @@ fn session_from_line(
     let mut s = session?;
     // Login macro (terminal settings, index 22/23): becomes startup commands.
     let g2: Vec<&str> = sections.get(3).map(|x| x.split('%').collect()).unwrap_or_default();
+    // Terminal type (index 13): MobaXterm tells servers "xterm" by default, and some
+    // programs only colour their output for the type they expect.
+    let term = g2.get(13).map(|x| x.trim()).unwrap_or("");
+    if s.kind == SessionKind::Ssh && term != "xterm-256color" && crate::model::valid_term_type(term) {
+        s.term_type = term.to_string();
+    }
     let which = g2.get(22).map(|x| x.trim()).unwrap_or("");
     let login = if which.eq_ignore_ascii_case("<custom macro>") {
         let (script, unknown) = convert_macro(g2.get(23).copied().unwrap_or(""));
@@ -548,6 +558,8 @@ mod tests {
         // Its own execute command, then the named macro "Start".
         assert_eq!(tool.startup_script, "tool-cli\n@wait 3000\npin");
         assert!(!tool.startup_enabled);
+        assert_eq!(tool.term_type, "xterm");
+        assert_eq!(d.sessions[0].term_type, "", "serial sessions keep no terminal type");
         let wsl = &d.sessions[2];
         assert_eq!((wsl.shell.as_str(), wsl.folder.as_str()), ("wsl:Ubuntu", "WSL"));
         assert_eq!(wsl.startup_script, "login\n@wait 1000\nproxy");
@@ -575,9 +587,11 @@ mod tests {
         import(REAL_MACROS, &mut d, &shells).unwrap();
         import(REAL_SESSIONS, &mut d, &shells).unwrap();
         d.sessions[1].startup_script.clear();
+        d.sessions[1].term_type.clear();
         let again = import(REAL_SESSIONS, &mut d, &shells).unwrap();
         assert_eq!((again.sessions, again.startup_session_ids.len()), (0, 1));
         assert_eq!(d.sessions[1].startup_script, "tool-cli\n@wait 3000\npin");
+        assert_eq!(d.sessions[1].term_type, "xterm");
         // Ones that kept their commands are left alone.
         assert_eq!(d.sessions[2].startup_script, "login\n@wait 1000\nproxy");
     }

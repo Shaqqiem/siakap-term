@@ -99,7 +99,7 @@ async fn live_ssh_tofu_shell_and_sftp() {
         TermEvent::Data(d) => o.lock().unwrap().extend(d),
         TermEvent::Exit(c) => *x.lock().unwrap() = Some(c),
     });
-    let shell = conn.open_shell(100, 30, sink).await.expect("shell");
+    let shell = conn.open_shell("", 100, 30, sink).await.expect("shell");
     shell.write(b"echo live-$((6*7))\r".to_vec()).unwrap();
     shell.resize(120, 40).unwrap();
     let mut seen = false;
