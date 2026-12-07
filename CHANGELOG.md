@@ -9,8 +9,10 @@ from this file.
 ### Added
 - **Desktops.** Like desktops in Windows: each desktop has its own tabs, and the others keep running. The switcher
   left of the tabs (Ctrl+Alt+Up) opens an overview with every desktop along the bottom, *New desktop*, and the chosen
-  desktop's tabs as live previews. Drag a tab onto a desktop to move it. Ctrl+Alt+Left/Right switch desktops. Saved
-  split layouts (the old workspaces) are under *Saved layouts...* in the overview.
+  desktop's tabs as live previews. Drag a tab onto a desktop to move it. Ctrl+Alt+Left/Right switch desktops.
+- **Workspaces are saved desktops.** *Save this desktop as a workspace* keeps all of a desktop's tabs and sessions.
+  Opening the workspace brings them back on their own desktop and connects every session by itself. Settings can open
+  a workspace each time Siakap starts. Workspaces saved by earlier versions open as one tab.
 - **Plugins from your team.** *Settings → Security → Plugins* installs plugin files. A plain `.js` plugin installs as
   *limited*: it runs sandboxed and can add rail buttons, show messages and type into the focused terminal (asking
   first for anything with a line break), with no access to your sessions, passwords or files. A plugin that needs

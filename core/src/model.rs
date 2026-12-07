@@ -326,6 +326,8 @@ pub enum StartupAction {
     Shell,
     /// Connect to the saved session `startup_session`.
     Session,
+    /// Open the saved workspace `startup_workspace` (all its sessions).
+    Workspace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -415,6 +417,8 @@ pub struct Settings {
     pub startup_shell: String,
     /// Session id for `StartupAction::Session`.
     pub startup_session: String,
+    /// Workspace id for `StartupAction::Workspace`.
+    pub startup_workspace: String,
     /// Shell used for new local tabs. Empty = first detected shell.
     pub default_shell: String,
     /// Panes to open at startup: 1, 2 (side by side) or 4 (2×2 grid).
@@ -635,6 +639,7 @@ impl Default for Settings {
             startup_action: StartupAction::Shell,
             startup_shell: String::new(),
             startup_session: String::new(),
+            startup_workspace: String::new(),
             default_shell: String::new(),
             startup_panes: 1,
             review_all: false,
@@ -744,7 +749,7 @@ impl Settings {
         if !matches!(self.startup_panes, 1 | 2 | 4) {
             self.startup_panes = 1;
         }
-        for id in [&mut self.startup_shell, &mut self.startup_session, &mut self.default_shell] {
+        for id in [&mut self.startup_shell, &mut self.startup_session, &mut self.startup_workspace, &mut self.default_shell] {
             if id.len() > 200 || id.chars().any(char::is_control) {
                 id.clear();
             }
@@ -938,12 +943,20 @@ impl WorkspaceNode {
     }
 }
 
+/// A saved desktop: its tabs, each a split tree of session references.
+/// Opening it makes a desktop with that name and connects every pane.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Workspace {
     pub id: String,
     pub name: String,
+    /// The first tab (kept for workspaces saved before `tabs`).
     pub root: WorkspaceNode,
+    /// Every tab, `root` first. Empty in older saves: then just `root`.
+    #[serde(default)]
+    pub tabs: Vec<WorkspaceNode>,
 }
+
+pub const MAX_WORKSPACE_TABS: usize = 16;
 
 /// Everything stored (encrypted) in the vault.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

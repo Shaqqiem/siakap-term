@@ -79,7 +79,7 @@ fn add_metadata(data: &mut VaultData) -> siakap_core::Result<()> {
         b: Box::new(WorkspaceNode::Leaf { session: Some("fixture-local".into()), shell: None }),
     };
     assert_eq!(root.validate(0)?, 2);
-    data.workspaces.push(Workspace { id: "fixture-workspace".into(), name: "Fixture layout".into(), root });
+    data.workspaces.push(Workspace { id: "fixture-workspace".into(), name: "Fixture layout".into(), root, tabs: Vec::new() });
     Ok(())
 }
 

@@ -1,19 +1,30 @@
 // Desktops overview, like Windows Task View: the chosen desktop's tabs as
-// cards on top, every desktop along the bottom with "New desktop". Click a
-// tab to open it, a desktop to show its tabs (double-click to switch), drag a
-// tab onto a desktop to move it there.
+// cards on top, every desktop along the bottom with "New desktop", and saved
+// workspaces (a desktop's sessions, connected again when opened). Click a tab
+// to open it, a desktop to switch to it, drag a tab onto a desktop to move it.
 
 import type { TabManager, Tab } from "./tabs";
 import { h, promptDialog, confirmDialog } from "./ui";
 import { icon } from "./icons";
+import { workspaceColour, workspaceSessions, workspaceTabs, type Workspace } from "./workspace";
+
+export interface WorkspaceActions {
+  workspaces: () => Promise<Workspace[]>;
+  open: (w: Workspace) => void;
+  save: () => Promise<void>;
+  /** Asks first; true if it was deleted. */
+  remove: (w: Workspace) => Promise<boolean>;
+}
 
 let open: { el: HTMLElement; close: () => void } | null = null;
 
 export const closeTaskView = () => open?.close();
 
-export function openTaskView(tabs: TabManager, extra: { savedLayouts: () => void }) {
+export function openTaskView(tabs: TabManager, ws: WorkspaceActions) {
   if (open) return open.close();
   let shown = tabs.desk;
+  let saved: Workspace[] = [];
+  const loadSaved = () => ws.workspaces().then((l) => { saved = l; if (open) draw(); }, () => {});
   const back = document.activeElement as HTMLElement | null;
   const el = h("div", { class: "taskview", role: "dialog", "aria-modal": "true", "aria-label": "Desktops" });
 
@@ -120,12 +131,32 @@ export function openTaskView(tabs: TabManager, extra: { savedLayouts: () => void
       }),
       h("button", { type: "button", class: "tv-desk tv-new", title: "New desktop", onclick: () => go(() => tabs.newDesk()) }, icon("plus", 18), h("span", {}, "New desktop")),
     );
+    const openNames = new Set(tabs.desks.map((d) => d.workspace).filter(Boolean));
+    const workspaces = h("div", { class: "tv-workspaces" },
+      h("div", { class: "tv-ws-head" }, h("h3", {}, "Workspaces"),
+        h("span", { class: "muted small" }, "Opening one makes a desktop with its tabs and connects every session.")),
+      h("div", { class: "tv-ws-list", role: "list" },
+        ...saved.map((w) => {
+          const t = workspaceTabs(w);
+          const n = t.reduce((a, r) => a + workspaceSessions(r), 0);
+          const isOpen = openNames.has(w.name);
+          return h("div", { role: "listitem", class: `tv-ws${isOpen ? " open" : ""}` },
+            h("button", { type: "button", class: "tv-ws-main", title: isOpen ? `Switch to ${w.name}` : `Open ${w.name} and connect its sessions`, onclick: () => go(() => ws.open(w)) },
+              h("span", { class: "ws-dot", style: `background:${workspaceColour(w.name)}`, "aria-hidden": "true" }),
+              h("span", { class: "tv-ws-name" }, w.name),
+              h("span", { class: "muted small" }, `${t.length === 1 ? "1 tab" : `${t.length} tabs`}, ${n === 1 ? "1 session" : `${n} sessions`}${isOpen ? ", open" : ""}`)),
+            h("button", { type: "button", class: "icon-btn", title: `Delete ${w.name}`, "aria-label": `Delete workspace ${w.name}`, onclick: async () => {
+              if (await ws.remove(w)) void loadSaved();
+            } }, icon("x", 13)));
+        }),
+        h("button", { type: "button", class: "tv-ws tv-ws-save", disabled: !tabs.deskTabs().length, title: "Save the current desktop's tabs as a workspace", onclick: () => go(() => void ws.save()) },
+          icon("plus", 14), h("span", {}, desk.workspace && desk.id === tabs.desk ? `Update "${desk.workspace}"` : "Save this desktop as a workspace"))));
     el.replaceChildren(
       h("div", { class: "tv-top" },
         h("h2", { class: "tv-title" }, desk.name),
-        h("button", { type: "button", class: "small-btn", onclick: () => go(extra.savedLayouts) }, "Saved layouts..."),
         h("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", onclick: close }, icon("x", 16))),
       windows,
+      workspaces,
       desks,
     );
   };
@@ -135,5 +166,6 @@ export function openTaskView(tabs: TabManager, extra: { savedLayouts: () => void
   document.body.append(el);
   open = { el, close };
   draw();
+  void loadSaved();
   el.querySelector<HTMLElement>(".tv-desk.current .tv-desk-main")?.focus();
 }

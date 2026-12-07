@@ -123,9 +123,10 @@ export interface Settings {
   validationMode: ValidationMode;
   autoLockMinutes: number;
   confirmMultilinePaste: boolean;
-  startupAction: "nothing" | "shell" | "session";
+  startupAction: "nothing" | "shell" | "session" | "workspace";
   startupShell: string;
   startupSession: string;
+  startupWorkspace: string;
   defaultShell: string;
   startupPanes: 1 | 2 | 4;
   reviewAll: boolean;
@@ -330,7 +331,7 @@ export const api = {
   touch: () => invoke<void>("touch"),
 
   workspacesList: () => invoke<import("./workspace").Workspace[]>("workspaces_list"),
-  workspaceSave: (name: string, root: import("./workspace").WorkspaceNode) => invoke<void>("workspace_save", { name, root }),
+  workspaceSave: (name: string, tabs: import("./workspace").WorkspaceNode[], replace = false) => invoke<string>("workspace_save", { name, tabs, replace }),
   workspaceDelete: (id: string) => invoke<void>("workspace_delete", { id }),
   sessionsList: () => invoke<SessionsView>("sessions_list"),
   sessionSave: (session: Session, password: string | null, clearPassword: boolean) =>

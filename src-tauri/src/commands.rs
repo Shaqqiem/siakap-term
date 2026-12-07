@@ -226,18 +226,31 @@ pub fn workspaces_list(st: State<'_, AppState>) -> Res<Vec<siakap_core::model::W
 }
 
 #[tauri::command]
-pub fn workspace_save(st: State<'_, AppState>, name: String, root: siakap_core::model::WorkspaceNode) -> Res<()> {
+/// Save a desktop's tabs as a workspace. A workspace with the same name is
+/// replaced only when `replace` is set (the user confirmed it).
+pub fn workspace_save(st: State<'_, AppState>, name: String, tabs: Vec<siakap_core::model::WorkspaceNode>, replace: bool) -> Res<String> {
     let name = validate_name(&name)?;
-    root.validate(0)?;
+    if tabs.is_empty() || tabs.len() > siakap_core::model::MAX_WORKSPACE_TABS {
+        return Err(CoreError::invalid("A workspace holds 1 to 16 tabs."));
+    }
+    for t in &tabs {
+        t.validate(0)?;
+    }
     st.vault().update(|d| {
+        let ws = siakap_core::model::Workspace { id: new_id(), name: name.clone(), root: tabs[0].clone(), tabs };
+        if let Some(w) = d.workspaces.iter_mut().find(|w| w.name.eq_ignore_ascii_case(&name)) {
+            if !replace {
+                return Err(CoreError::invalid("A workspace with that name already exists."));
+            }
+            *w = siakap_core::model::Workspace { id: w.id.clone(), ..ws };
+            return Ok(w.id.clone());
+        }
         if d.workspaces.len() >= 64 {
             return Err(CoreError::invalid("At most 64 workspaces can be saved."));
         }
-        if d.workspaces.iter().any(|w| w.name.eq_ignore_ascii_case(&name)) {
-            return Err(CoreError::invalid("A workspace with that name already exists."));
-        }
-        d.workspaces.push(siakap_core::model::Workspace { id: new_id(), name, root });
-        Ok(())
+        let id = ws.id.clone();
+        d.workspaces.push(ws);
+        Ok(id)
     })
 }
 
@@ -245,6 +258,12 @@ pub fn workspace_save(st: State<'_, AppState>, name: String, root: siakap_core::
 pub fn workspace_delete(st: State<'_, AppState>, id: String) -> Res<()> {
     st.vault().update(|d| {
         d.workspaces.retain(|w| w.id != id);
+        if d.settings.startup_workspace == id {
+            d.settings.startup_workspace.clear();
+            if d.settings.startup_action == siakap_core::model::StartupAction::Workspace {
+                d.settings.startup_action = siakap_core::model::StartupAction::Shell;
+            }
+        }
         Ok(())
     })
 }

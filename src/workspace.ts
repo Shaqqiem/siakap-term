@@ -1,5 +1,7 @@
 export type WorkspaceNode = { type: "leaf"; session: string | null; shell?: string } | { type: "split"; dir: "h" | "v"; ratio: number; a: WorkspaceNode; b: WorkspaceNode };
-export interface Workspace { id: string; name: string; root: WorkspaceNode }
+export interface Workspace { id: string; name: string; root: WorkspaceNode; tabs?: WorkspaceNode[] }
+/** A workspace's tabs (older saves hold only `root`). */
+export const workspaceTabs = (w: Workspace): WorkspaceNode[] => (w.tabs?.length ? w.tabs : [w.root]);
 /** How many panes in a saved layout open something: a saved session or a shell (the rest are empty). */
 export function workspaceSessions(n: WorkspaceNode): number {
   return n.type === "leaf" ? (n.session || n.shell ? 1 : 0) : workspaceSessions(n.a) + workspaceSessions(n.b);

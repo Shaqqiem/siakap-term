@@ -15,7 +15,7 @@ security keys and building from source. For what's new in each version, see the 
   sessions, in tabs that split side by side, top and bottom, or straight into a 2×2 grid. You can drag the dividers.
 - **Commands.** Click *Commands* (top right) to search saved sessions, splits, panes and settings, then press Enter.
   It also holds *Quick SSH connect* (type `user@host` or `user@host:port`; nothing is saved, the host key is still
-  checked), *Desktops*, saved layouts and
+  checked), *Workspaces*, *Desktops* and
   next/previous pane.
 - **Developer mode.** *Settings → General → Developer mode* adds a + button to the left rail. Paste a command, choose
   the terminal (PowerShell, cmd or a WSL distro) and choose a rail button, running it when Siakap starts, or both. It
@@ -43,9 +43,13 @@ security keys and building from source. For what's new in each version, see the 
   previews above. Click a tab to open it, a desktop to switch to it, *New desktop* to add one, or drag a tab onto a
   desktop to move it there. Ctrl+Alt+Left and Ctrl+Alt+Right switch desktops; a tab's right-click menu can also move
   it. Rename or close a desktop from its card; closing one moves its tabs to the desktop next to it.
-- **Saved layouts.** *Saved layouts...* in the desktops overview saves the current tab's split layout under a name and
-  brings it back. Local panes (PowerShell, cmd, each WSL distro) start again by themselves; saved SSH sessions come
-  back disconnected until you press R in each pane.
+- **Workspaces.** A workspace is a saved desktop: its tabs, their splits and the sessions in them. Set up a desktop the
+  way you like it, open the overview and click *Save this desktop as a workspace*. Opening the workspace later (from
+  the overview) makes a desktop with its name and connects every session again by itself: saved SSH and serial
+  sessions, PowerShell, cmd and WSL. If it is already open, Siakap just switches to it. Changes you make on that
+  desktop are not saved until you click *Update "name"* in the overview. *Settings → General → When Siakap starts →
+  Open a workspace* opens one each time Siakap starts. Only session names and layouts are stored in a workspace;
+  passwords stay with their sessions, and new servers still ask you to check their host key.
 - **Status bar.** Along the bottom for the focused pane: its type, the WSL distro and folder, or for SSH the
   `user@host:port`, round-trip time (measured over the open connection every 5 s while the tab is focused) and cipher,
   then uptime and pane number. Turn it off in Settings. You can give it a shortcut in Settings → Shortcuts.

@@ -29,7 +29,7 @@ import { Sidebar } from "./sidebar";
 import { TabManager, chooseShell, type Pane, type Slot, type Where } from "./tabs";
 import { $, alertDialog, closeAllModals, closeMenu, confirmDialog, h, isModalOpen, modal, promptDialog, showMenu, toast } from "./ui";
 import { icon } from "./icons";
-import { workspaceColour, workspaceSessions } from "./workspace";
+import { workspaceColour, workspaceTabs, type Workspace } from "./workspace";
 import { closeTaskView, openTaskView } from "./taskview";
 import { devAddDialog, renderRailButtons } from "./devmode";
 import { loadPlugins, skipPluginsOnce } from "./plugins";
@@ -475,8 +475,8 @@ const ALL_STEPS: TourStep[] = [
   },
   {
     since: "0.14.0",
-    title: "Desktops",
-    text: "Like desktops in Windows: each one has its own tabs. Click here to see them all, add a desktop, or drag a tab onto another desktop. Ctrl+Alt+Left and Right switch desktops. Saved split layouts are in here too.",
+    title: "Desktops and workspaces",
+    text: "Like desktops in Windows: each one has its own tabs. Click here to see them all, add a desktop, or drag a tab onto another desktop. Save a desktop as a workspace, and opening it later connects all its sessions again. Ctrl+Alt+Left and Right switch desktops.",
     target: "#btn-workspace",
   },
   {
@@ -1347,6 +1347,11 @@ async function runStartup() {
     const sh = pickShell(s.startupShell);
     if (!sh) return;
     void tabs.openLocal(sh.id, sh.label);
+  } else if (s.startupAction === "workspace") {
+    const w = (await api.workspacesList().catch(() => [])).find((x) => x.id === s.startupWorkspace);
+    if (!w) return toast("The startup workspace no longer exists. Pick another one in Settings.", "error");
+    openWorkspace(w);
+    return;
   } else if (s.startupAction === "session") {
     const ses = sidebar.sessions.find((x) => x.id === s.startupSession);
     if (!ses) return toast("The startup session no longer exists. Pick another one in Settings.", "error");
@@ -1392,61 +1397,61 @@ async function quickConnect() {
   if (target) { leavePage(); await tabs.openSsh(quickSession(target)); }
 }
 
+/** Save the current desktop's tabs as a workspace (asks before replacing one). */
 async function saveWorkspace() {
-  const root = tabs.snapshotWorkspace();
-  if (!root) return toast("Open a terminal tab first.", "info");
-  const name = await promptDialog("Save tab layout", "Layout name", { okLabel: "Save", hint: "Only the layout and saved session references are stored." });
-  if (name === null || !$('lock').classList.contains('hidden')) return;
-  try { await api.workspaceSave(name, root); toast("Layout saved. Open it from the desktop switcher, Saved layouts.", "ok"); }
-  catch (e) { toast(messageOf(e), "error"); }
+  const roots = tabs.snapshotDesk();
+  if (!roots.length) return toast("Open the sessions you want on this desktop first.", "info");
+  const desk = tabs.desks.find((d) => d.id === tabs.desk)!;
+  const suggested = desk.workspace ?? (/^Desktop \d+$/.test(desk.name) ? "" : desk.name);
+  const name = await promptDialog("Save desktop as a workspace", "Workspace name", {
+    value: suggested,
+    okLabel: "Save",
+    hint: `Its ${roots.length === 1 ? "tab" : `${roots.length} tabs`} and their sessions. Opening the workspace connects them all. Only session names and layouts are stored.`,
+  });
+  if (name === null || !$("lock").classList.contains("hidden")) return;
+  try {
+    const save = (replace: boolean) => api.workspaceSave(name, roots, replace);
+    try {
+      await save(false);
+    } catch (e) {
+      if (!/already exists/.test(messageOf(e))) throw e;
+      if (!(await confirmDialog("Replace workspace?", `Replace the saved "${name.trim()}" with this desktop's tabs?`, "Replace"))) return;
+      await save(true);
+    }
+    tabs.renameDesk(desk.id, name);
+    desk.workspace = desk.name;
+    toast(`Workspace "${desk.name}" saved.`, "ok");
+  } catch (e) {
+    toast(messageOf(e), "error");
+  }
+}
+
+function openWorkspace(w: Workspace) {
+  leavePage();
+  tabs.openWorkspace(w.name, workspaceTabs(w), sidebar.sessions);
 }
 
 /** The desktop switcher at the start of the tab bar shows the current desktop. */
 function showDesk() {
   const b = $("btn-workspace");
   const d = tabs.desks.find((x) => x.id === tabs.desk);
-  b.querySelector<HTMLElement>(".ws-dot")!.style.background = tabs.desks.length > 1 && d ? workspaceColour(d.name) : "";
+  b.querySelector<HTMLElement>(".ws-dot")!.style.background = d && (tabs.desks.length > 1 || d.workspace) ? workspaceColour(d.name) : "";
   b.querySelector(".ws-name")!.textContent = d?.name ?? "Desktop 1";
-  b.classList.toggle("none", tabs.desks.length < 2);
+  b.classList.toggle("none", tabs.desks.length < 2 && !d?.workspace);
 }
 tabs.onDeskChange = showDesk;
-const taskView = () => openTaskView(tabs, { savedLayouts: () => void savedLayoutsMenu() });
+const taskView = () =>
+  openTaskView(tabs, {
+    workspaces: () => api.workspacesList(),
+    open: openWorkspace,
+    save: () => saveWorkspace(),
+    remove: async (w) => {
+      if (!(await confirmDialog("Delete workspace?", `Delete the saved "${w.name}"? Its sessions are kept, and open tabs stay open.`, "Delete", { danger: true }))) return false;
+      await api.workspaceDelete(w.id);
+      return true;
+    },
+  });
 $("btn-workspace").addEventListener("click", () => taskView());
-
-async function savedLayoutsMenu() {
-  const ev = new KeyboardEvent("keydown");
-  $("btn-workspace").focus();
-  let items: Awaited<ReturnType<typeof api.workspacesList>> = [];
-  try { items = await api.workspacesList(); } catch (e) { return toast(messageOf(e), "error"); }
-  if (!$('lock').classList.contains('hidden')) return;
-  const count = (n: number) => (n === 1 ? "1 pane" : `${n} panes`);
-  showMenu(ev, [
-    ...items.map((w) => ({ label: w.name, dot: workspaceColour(w.name), hint: count(workspaceSessions(w.root)), action: () => { leavePage(); tabs.restoreWorkspace(w.name, w.root, sidebar.sessions); } })),
-    { label: items.length ? "Save the current tab's layout..." : "Save the current tab's layout as your first...", action: () => saveWorkspace() },
-    ...(items.length ? [{ label: "Manage saved layouts...", action: () => manageWorkspaces() }] : []),
-  ]);
-}
-
-async function manageWorkspaces() {
-  try {
-    const items = await api.workspacesList();
-    if (!$('lock').classList.contains('hidden')) return;
-    const choice = await modal<{ id: string; remove: boolean } | null>("Workspaces", close => ({
-      body: h("div", {}, h("p", {}, "Restore layouts disconnected. Connect each pane when ready."),
-        ...items.map(w => h("div", { class: "workspace-row" }, h("span", {}, w.name),
-          h("button", { onclick: () => close({ id: w.id, remove: false }) }, "Restore"),
-          h("button", { onclick: () => close({ id: w.id, remove: true }) }, "Delete"))),
-        items.length ? null : h("p", {}, "No saved workspaces yet.")),
-      actions: [h("button", { onclick: () => close(null) }, "Close")],
-    }), { dismissValue: null });
-    if (!choice || !$('lock').classList.contains('hidden')) return;
-    const item = items.find(w => w.id === choice.id);
-    if (!item) return;
-    if (choice.remove) {
-      if (await confirmDialog("Delete workspace?", "Saved sessions will not be deleted.", "Delete") && $('lock').classList.contains('hidden')) await api.workspaceDelete(item.id);
-    } else { leavePage(); tabs.restoreWorkspace(item.name, item.root, sidebar.sessions); }
-  } catch (e) { toast(messageOf(e), "error"); }
-}
 
 // The palette uses existing terminal actions and the ephemeral SSH command.
 function commandPalette() {
@@ -1462,8 +1467,8 @@ function commandPalette() {
     { group: C, icon: "keyboard", label: tabs.broadcastActive ? "Disarm broadcast input" : "Broadcast input", run: () => tabs.configureBroadcast() },
     { group: C, icon: "grid", keys: "taskView", label: "Show all desktops", run: () => taskView() },
     { group: C, icon: "plus", label: "New desktop", run: () => tabs.newDesk() },
-    { group: C, icon: "folder-plus", label: "Save tab layout", run: () => saveWorkspace() },
-    { group: C, icon: "folder", label: "Workspaces", run: () => manageWorkspaces() },
+    { group: C, icon: "folder-plus", label: "Save this desktop as a workspace", run: () => saveWorkspace() },
+    { group: C, icon: "folder", label: "Workspaces", run: () => taskView() },
     { group: C, icon: "chevron-right", keys: "nextTab", label: "Next tab", run: () => tabs.cycle(1) },
     { group: C, icon: "chevron-right", flip: true, keys: "prevTab", label: "Previous tab", run: () => tabs.cycle(-1) },
     { group: C, icon: "lock", label: "Lock the vault", run: () => lockNow("Locked.") },

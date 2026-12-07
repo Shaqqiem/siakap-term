@@ -22,6 +22,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ACTIONS, comboLabel, comboOf, keysFor, stealsFromTerminal, usableCombo, usedBy, type ActionId } from "./keys";
 import { pickAnimation } from "./anim/index";
 import { SCRAMBLED_NOTE, exportBackup } from "./bulk";
+import type { Workspace } from "./workspace";
 import { isLoaded, pluginApi, type Plugin } from "./plugins";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
@@ -256,12 +257,13 @@ export class SettingsPanel {
     let shells: ShellInfo[];
     let sessions: RedactedSession[];
     let vs: Awaited<ReturnType<typeof api.vaultStatus>>;
+    let workspaces: Workspace[];
     try {
       // A redraw after a change keeps the settings being edited (a save may still be pending).
       // Unsaved changes stay on screen across redraws and reopening.
       const fresh = (keepScroll || this.dirty) && this.s ? Promise.resolve(this.s) : api.settingsGet();
       let loaded: Settings;
-      [loaded, hosts, shells, { sessions }, vs] = await Promise.all([fresh, api.knownHostsList(), api.shellsList(), api.sessionsList(), api.vaultStatus()]);
+      [loaded, hosts, shells, { sessions }, vs, workspaces] = await Promise.all([fresh, api.knownHostsList(), api.shellsList(), api.sessionsList(), api.vaultStatus(), api.workspacesList().catch(() => [])]);
       if (generation !== this.generation) return;
       if (revision === this.revision) {
         if (!this.saved || !this.dirty) this.saved = loaded;
@@ -278,7 +280,7 @@ export class SettingsPanel {
 
     const categories: Category[] = [
       { id: "general", title: "General", icon: "settings", sections: [
-        { id: "startup", title: "Startup and window", icon: "play", build: () => this.startup(shells, sessions) },
+        { id: "startup", title: "Startup and window", icon: "play", build: () => this.startup(shells, sessions, workspaces) },
         { id: "tabs", title: "Tabs", icon: "grid", build: () => this.tabRows() },
       ] },
       { id: "terminal", title: "Terminal", icon: "terminal", sections: [
@@ -852,7 +854,7 @@ export class SettingsPanel {
     return input;
   }
 
-  private startup(shells: ShellInfo[], sessions: RedactedSession[]): HTMLElement[] {
+  private startup(shells: ShellInfo[], sessions: RedactedSession[], workspaces: Workspace[]): HTMLElement[] {
     const s = this.s;
     const firstShell = shells[0]?.label ?? "none found";
     const shellOpts = (firstLabel: string): Opt[] => [["", firstLabel], ...shells.map((x): Opt => [x.id, x.label])];
@@ -860,12 +862,15 @@ export class SettingsPanel {
     const sessionLabel = (x: RedactedSession) => (x.folder ? x.folder + "/" : "") + x.name;
     const defaults: Opt[] = [...shellOpts(`First available (${firstShell})`), ...sorted.map((x): Opt => [`session:${x.id}`, `Session: ${sessionLabel(x)}`])];
     const rows: (HTMLElement | null)[] = [
-      this.choice("startupAction", "When Siakap starts", "", [["shell", "Open a terminal"], ["session", "Connect to a saved session"], ["nothing", "Show the welcome screen"]], (v) => v as Settings["startupAction"], true),
+      this.choice("startupAction", "When Siakap starts", "", [["shell", "Open a terminal"], ["session", "Connect to a saved session"], ["workspace", "Open a workspace (connects all its sessions)"], ["nothing", "Show the welcome screen"]], (v) => v as Settings["startupAction"], true),
       s.startupAction === "shell" ? this.choice("startupShell", "Which terminal", "", shellOpts("My default terminal")) : null,
       s.startupAction === "session"
         ? this.choice("startupSession", "Which session", "", sessions.length ? sorted.map((x): Opt => [x.id, sessionLabel(x)]) : [["", "No saved sessions yet"]])
         : null,
-      s.startupAction !== "nothing" ? this.choice("startupPanes", "Layout at start", "", [["1", "One pane"], ["2", "Two panes side by side"], ["4", "Four panes (2×2)"]], (v) => Number(v) as Settings["startupPanes"]) : null,
+      s.startupAction === "workspace"
+        ? this.choice("startupWorkspace", "Which workspace", "", workspaces.length ? workspaces.map((w): Opt => [w.id, w.name]) : [["", "No workspaces yet: save a desktop as one first"]])
+        : null,
+      s.startupAction === "shell" || s.startupAction === "session" ? this.choice("startupPanes", "Layout at start", "", [["1", "One pane"], ["2", "Two panes side by side"], ["4", "Four panes (2×2)"]], (v) => Number(v) as Settings["startupPanes"]) : null,
       this.choice("defaultShell", "New tabs open", "What + and Ctrl+Shift+T open. Right-click + to pick something else.", defaults.some(([v]) => v === s.defaultShell) ? defaults : [...defaults, [s.defaultShell, s.defaultShell]]),
       this.toggle("devMode", "Developer mode", "Adds a + button to the left rail: paste a command to make a rail button for it, or run it when Siakap starts. The command is typed into a terminal you can see."),
       this.sub("Window"),

@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validWorkspace, workspaceColour, workspaceSessions, type WorkspaceNode } from "./workspace.ts";
+import { validWorkspace, workspaceColour, workspaceSessions, workspaceTabs, type WorkspaceNode } from "./workspace.ts";
+
+test("older workspaces (one layout) open as one tab; newer ones open every tab", () => {
+  const leaf = (session: string | null): WorkspaceNode => ({ type: "leaf", session });
+  assert.deepEqual(workspaceTabs({ id: "1", name: "old", root: leaf("a") }), [leaf("a")]);
+  assert.deepEqual(workspaceTabs({ id: "2", name: "new", root: leaf("a"), tabs: [leaf("a"), leaf("b")] }), [leaf("a"), leaf("b")]);
+});
 
 test("workspace counts the panes that open a session, and keeps a colour per name", () => {
   const leaf = (session: string | null): WorkspaceNode => ({ type: "leaf", session });

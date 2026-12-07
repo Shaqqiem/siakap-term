@@ -135,6 +135,8 @@ export interface Desk {
   name: string;
   /** The tab last shown on it. */
   last?: Tab;
+  /** Opened from (or saved as) this workspace: Save updates it. */
+  workspace?: string;
 }
 
 /** A non-terminal tab, such as Settings. */
@@ -1252,21 +1254,41 @@ export class TabManager {
 
   // ------------------------------------------------------------ layout
 
-  snapshotWorkspace(): WorkspaceNode | null {
-    if (!this.active || this.activePage) return null;
+  /** The current desktop's tabs as saved layouts (session references and shell names only). */
+  snapshotDesk(): WorkspaceNode[] {
     const capture = (n: SplitNode): WorkspaceNode => n.type === "split"
       ? { type: "split", dir: n.dir, ratio: n.ratio, a: capture(n.a), b: capture(n.b) }
       : n.type === "leaf" && !n.pane.session?.id && n.pane.kind === "local"
         ? { type: "leaf", session: null, shell: n.pane.shellId || "default" } // a WSL or other shell tab from +
         : { type: "leaf", session: n.type === "leaf" ? n.pane.session?.id || null : null };
-    return capture(this.active.root);
+    return this.deskTabs().slice(0, 16).map((t) => capture(t.root));
   }
 
-  /** Saved sessions come back closed (press R to connect); plain local shells such as WSL start at once. */
-  restoreWorkspace(name: string, root: WorkspaceNode, sessions: RedactedSession[]) {
-    if (this.vaultLocked || !validWorkspace(root)) return toast("Cannot restore this workspace.", "error");
+  /**
+   * Open a workspace as a desktop named after it and connect every pane. If
+   * that desktop is already open, just switch to it. An empty current desktop
+   * is reused instead of adding another.
+   */
+  openWorkspace(name: string, roots: WorkspaceNode[], sessions: RedactedSession[]) {
+    if (this.vaultLocked || !roots.length || !roots.every((r) => validWorkspace(r))) return toast("Cannot open this workspace.", "error");
+    const open = this.desks.find((d) => d.workspace === name);
+    if (open && this.deskTabs(open.id).length) return this.switchDesk(open.id);
+    if (open) this.switchDesk(open.id);
+    else if (this.deskTabs().length) this.newDesk();
+    const desk = this.desks.find((d) => d.id === this.desk)!;
+    desk.name = name.slice(0, 40);
+    desk.workspace = name;
+    const start: (() => void)[] = [];
+    const made = roots.map((r) => this.restoreTab(r, sessions, start));
+    if (made[0]) this.activate(made[0]);
+    this.onDeskChange();
+    // One after another: host-key and password prompts then come in order.
+    for (const go of start) go();
+  }
+
+  private restoreTab(root: WorkspaceNode, sessions: RedactedSession[], start: (() => void)[]): Tab {
     const tab: Tab = { uid: uidSeq++, root: null as unknown as SplitNode, focused: null as unknown as Pane,
-      el: h("div", { class: "tab-content" }), tabEl: h("div", { class: "tab" }), customTitle: name, desk: this.desk };
+      el: h("div", { class: "tab-content" }), tabEl: h("div", { class: "tab" }), desk: this.desk };
     const shells: Pane[] = [];
     const build = (n: WorkspaceNode): SplitNode => {
       if (n.type === "split") return { ...n, a: build(n.a), b: build(n.b) };
@@ -1293,7 +1315,7 @@ export class TabManager {
           else if (session.kind === "serial") void this.connectSerial(pane);
           else void this.connectLocal(pane);
         };
-        pane.term.write("Workspace restored disconnected. Press R to connect or Enter to close.\r\n");
+        start.push(() => this.reconnectPane(pane));
       } else {
         pane.term.write("No saved session for this pane. Split or open a saved session to continue.\r\n");
       }
@@ -1304,7 +1326,8 @@ export class TabManager {
     this.tabs.push(tab);
     this.workspace.append(tab.el);
     this.activate(tab);
-    for (const p of shells) void this.connectLocal(p);
+    for (const p of shells) start.push(() => void this.connectLocal(p));
+    return tab;
   }
 
   private place(pane: Pane, where: Where): Pane {
