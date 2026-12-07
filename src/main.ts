@@ -474,7 +474,7 @@ const ALL_STEPS: TourStep[] = [
     before: () => openSettings("startup"),
   },
   {
-    since: "0.14.0",
+    since: "0.16.0",
     title: "Desktops and workspaces",
     text: "Like desktops in Windows: each one has its own tabs. Click here to see them all, add a desktop, or drag a tab onto another desktop. Save a desktop as a workspace, and opening it later connects all its sessions again. Ctrl+Alt+Left and Right switch desktops.",
     target: "#btn-workspace",

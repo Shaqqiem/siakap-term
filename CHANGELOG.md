@@ -6,6 +6,8 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-07
+
 ### Added
 - **Desktops.** Like desktops in Windows: each desktop has its own tabs, and the others keep running. The switcher
   left of the tabs (Ctrl+Alt+Up) opens an overview with every desktop along the bottom, *New desktop*, and the chosen
@@ -18,12 +20,11 @@ from this file.
   first for anything with a line break), with no access to your sessions, passwords or files. A plugin that needs
   full access must be signed by your team; Siakap refuses it if it was changed or signed by anyone else.
   `scripts/plugin-sign.mjs` makes your signing key, adds it to the build, and signs plugins.
+- **Terminal type for SSH sessions.** *Advanced settings* can set what the server is told the terminal is (default
+  `xterm-256color`). MobaXterm imports keep MobaXterm's type (`xterm`).
 
 ### Fixed
-- **Colours missing in some programs over SSH.** Some programs only colour their output when the server is told the
-  terminal type they expect. Each SSH session now has a *Terminal type* (Advanced settings; default `xterm-256color`),
-  and MobaXterm imports keep MobaXterm's type (`xterm`). Importing a MobaXterm sessions file again fills it in for
-  sessions imported earlier.
+- Updated `serde_json` to 1.0.157 for two security advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 - **MobaXterm import keeps login macros and asks for passwords.** Sessions imported before their macros file now get
   their login macros when the macros arrive, and importing the sessions file again fills in startup commands an earlier
   import missed. Because MobaXterm's export files never hold passwords, the import summary now asks for each login's
