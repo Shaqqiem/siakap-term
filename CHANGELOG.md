@@ -6,6 +6,8 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-07
+
 ### Changed
 - **Plugins work like extensions in other apps.** Any plugin file installs after a full-access warning (signed ones
   say they're from your team). Plugins can now have their own side panel (`siakap.panel`) and run a command in the
