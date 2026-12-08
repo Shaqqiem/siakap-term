@@ -6,6 +6,12 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-08
+
+### Fixed
+- A plugin's `siakap.run` in WSL now passes the command to bash unchanged. Before, WSL's default shell read it first,
+  so `$variables` and `$(...)` were filled in too early and checks such as a service's status came back empty.
+
 ## [0.16.3] - 2026-12-08
 
 ### Added
