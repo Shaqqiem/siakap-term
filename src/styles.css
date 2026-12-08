@@ -88,6 +88,7 @@ kbd { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px;
 .rail button.active { background: var(--bg3); color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
 .rail button.busy { animation: pulse 1s infinite; }
 .rail-spacer { flex: 1; }
+.rail button.rail-dragging { background: var(--bg3); color: var(--fg); opacity: .8; }
 .rail .rail-siakap { margin-bottom: 4px; color: var(--fg); }
 .rail-siakap .rail-logo { width: 28px; height: 28px; border-radius: 7px; }
 .rail-siakap .fish-icon { width: 30px; height: auto; image-rendering: pixelated; transition: transform .2s; }

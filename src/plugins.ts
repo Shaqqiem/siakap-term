@@ -131,13 +131,103 @@ const MAX_BUTTONS = 8;
 const FRAME_CSP = `default-src 'none'; script-src ${BASE}sandbox/`;
 
 function railButton(label: string, iconName: string, title: string, before: string, onClick: () => void) {
-  const b = h("button", { class: "plugin-btn", title, "aria-label": title }, icon(iconName || "play", 18), h("span", {}, label));
+  const b = h("button", { class: "plugin-btn", title, "aria-label": title, "data-key": `${label}|${title}` }, icon(iconName || "play", 18), h("span", {}, label));
   b.addEventListener("click", onClick);
-  const at = before ? document.getElementById(before) : null;
   const rail = document.querySelector(".rail")!;
-  if (at && at.parentElement === rail) rail.insertBefore(b, at);
+  const order = savedOrder();
+  const key = b.dataset.key!;
+  // Where the user dragged it last time: before the same neighbour, or last.
+  // shortcut: a neighbour that is another plugin's button loading later isn't found, so the plugin's own spot is used.
+  const mine = key in order ? (order[key] ? railChildren(rail).find((x) => railId(x) === order[key]) : null) : undefined;
+  const at = before ? document.getElementById(before) : null;
+  if (mine !== undefined) rail.insertBefore(b, mine ?? null);
+  else if (at && at.parentElement === rail) rail.insertBefore(b, at);
   else rail.insertBefore(b, $("btn-lock"));
+  bindRailMove(b, rail);
   return b;
+}
+
+// Plugin buttons can be dragged (or moved with Alt+Up/Down) anywhere on the rail.
+const ORDER_KEY = "siakap.pluginRailOrder";
+const railChildren = (rail: Element) => [...rail.children] as HTMLElement[];
+const railId = (x: HTMLElement) => x.dataset.key || x.id || x.dataset.panel || (x.classList.contains("rail-spacer") ? "spacer" : "");
+function savedOrder(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(ORDER_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function rememberPlace(b: HTMLElement) {
+  const o = savedOrder();
+  let n = b.nextElementSibling as HTMLElement | null;
+  while (n && !railId(n)) n = n.nextElementSibling as HTMLElement | null;
+  o[b.dataset.key!] = n ? railId(n) : "";
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(o));
+  } catch {
+    /* storage unavailable: the order lasts until restart */
+  }
+}
+function bindRailMove(b: HTMLElement, rail: Element) {
+  const visible = () => railChildren(rail).filter((x) => x !== b && railId(x) && x.getBoundingClientRect().height > 0);
+  b.addEventListener("keydown", (e) => {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const others = visible();
+    const y = b.getBoundingClientRect().top;
+    if (e.key === "ArrowUp") {
+      const prev = others.filter((x) => x.getBoundingClientRect().top < y).pop();
+      if (prev) rail.insertBefore(b, prev);
+    } else {
+      const next = others.find((x) => x.getBoundingClientRect().top > y);
+      if (next) rail.insertBefore(b, next.nextElementSibling);
+    }
+    b.focus();
+    rememberPlace(b);
+  });
+  b.addEventListener("pointerdown", (down) => {
+    if (down.button !== 0) return;
+    let active = false;
+    const move = (e: PointerEvent) => {
+      if (!active) {
+        if (Math.abs(e.clientY - down.clientY) < 6) return;
+        active = true;
+        try {
+          b.setPointerCapture(e.pointerId);
+        } catch {
+          /* the pointer is already gone */
+        }
+        b.classList.add("rail-dragging");
+        document.body.classList.add("is-dragging");
+      }
+      const over = visible().find((x) => {
+        const r = x.getBoundingClientRect();
+        return e.clientY >= r.top && e.clientY <= r.bottom;
+      });
+      if (!over) return;
+      const r = over.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) {
+        if (b.nextElementSibling !== over) rail.insertBefore(b, over);
+      } else if (over.nextElementSibling !== b) rail.insertBefore(b, over.nextElementSibling);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (!active) return;
+      b.classList.remove("rail-dragging");
+      document.body.classList.remove("is-dragging");
+      // The drop isn't a click.
+      const block = (c: Event) => (c.stopPropagation(), c.preventDefault());
+      window.addEventListener("click", block, true);
+      setTimeout(() => window.removeEventListener("click", block, true), 0);
+      rememberPlace(b);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  });
 }
 
 /** A request from a limited plugin's frame. Everything in `m` is untrusted. */
@@ -244,6 +334,10 @@ export async function loadPlugins(host: PluginHost) {
       const s = h("script", { src: url, crossorigin: "anonymous", "data-plugin": p.name });
       s.addEventListener("load", () => done());
       s.addEventListener("error", () => {
+        // Try again next time (e.g. Siakap locked while it loaded).
+        loadedIds.delete(p.id);
+        loaded.delete(url);
+        s.remove();
         toast(`Plugin "${p.name}" could not be loaded.`, "error");
         done();
       });

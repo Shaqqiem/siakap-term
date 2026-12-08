@@ -26,7 +26,8 @@ security keys and building from source. For what's new in each version, see the 
   plugin off or remove it in the same place (it stops after a restart). Hold Shift while unlocking to start without
   plugins.
   Plugins get full access, like extensions in other apps, so Siakap warns you before installing one and says whether
-  your team signed it. Only install plugins from people you trust.
+  your team signed it. Only install plugins from people you trust. Drag a plugin's rail button to put it anywhere on
+  the rail (or focus it and press Alt+Up or Alt+Down); Siakap remembers the place.
 
   Writing a plugin: start the file with `// @name`, `// @version`, `// @author` and `// @description` lines. Besides
   everything in the app window, a plugin gets `siakap.panel({ label, icon, title })` (its own side panel with a rail
