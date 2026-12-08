@@ -1076,7 +1076,8 @@ export class SettingsPanel {
     const list = h("div", { class: "plugin-list" });
     const draw = async () => {
       const { plugins } = await pluginApi.list().catch(() => ({ plugins: [] as Plugin[] }));
-      const signed = plugins.filter((p) => p.grant !== "full" || p.signature);
+      // Admin-pasted plugins are listed in the admin panel instead.
+      const signed = plugins.filter((p) => p.grant !== "full" || p.signature || p.fromFile);
       const level = (p: { grant?: string; signature?: string }) => (p.grant !== "full" ? "Limited (reinstall it for full access)" : p.signature ? "Full access, signed by your team" : "Full access");
       list.replaceChildren(
         ...(signed.length

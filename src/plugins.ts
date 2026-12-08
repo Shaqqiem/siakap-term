@@ -25,6 +25,8 @@ export interface Plugin {
   signature?: string;
   /** "full" (app window) or "" (limited, sandboxed). */
   grant?: string;
+  /** Installed from a file by the user (after the full-access warning). */
+  fromFile?: boolean;
 }
 
 /** A `.siakap-plugin` file whose signature the backend has checked. */
