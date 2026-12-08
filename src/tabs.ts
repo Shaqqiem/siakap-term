@@ -283,9 +283,10 @@ export class TabManager {
     p.el.remove();
     this.pages = this.pages.filter((x) => x !== p);
     if (this.activePage !== p) return this.renderTabs();
+    // activate() clears activePage itself and tells onPageChange (the full-page layout ends).
+    if (this.active) return this.activate(this.active);
     this.activePage = null;
-    if (this.active) this.activate(this.active);
-    else if (this.pages.length) this.activatePage(this.pages[this.pages.length - 1]);
+    if (this.pages.length) this.activatePage(this.pages[this.pages.length - 1]);
     else {
       $("empty").classList.toggle("hidden", this.deskTabs().length > 0);
       this.renderTabs();

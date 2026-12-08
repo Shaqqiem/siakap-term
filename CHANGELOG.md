@@ -6,6 +6,10 @@ from this file.
 
 ## [Unreleased]
 
+### Fixed
+- After closing Settings by locking (or any other way while a terminal tab was open), the side panel could stay hidden
+  and its rail buttons did nothing until Siakap restarted.
+
 ## [0.16.1] - 2026-12-07
 
 ### Changed
