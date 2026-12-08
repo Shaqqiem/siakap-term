@@ -6,7 +6,11 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-08
+
 ### Fixed
+- Plugins installed from a file without a signature ran but didn't appear in Settings → Security → Plugins, so they
+  couldn't be switched off or removed.
 - After closing Settings by locking (or any other way while a terminal tab was open), the side panel could stay hidden
   and its rail buttons did nothing until Siakap restarted.
 
