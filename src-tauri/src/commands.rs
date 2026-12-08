@@ -2428,10 +2428,20 @@ pub async fn plugin_run(st: State<'_, AppState>, shell: String, command: String,
 fn run_args(shell_id: &str, command: &str) -> Vec<String> {
     let c = command.to_string();
     match shell_id {
-        id if id.starts_with("wsl:") => vec!["--".into(), "bash".into(), "-lc".into(), c],
+        // --exec hands the arguments to bash as they are; with "--" WSL's default shell would
+        // parse the command once more and expand its $variables too early.
+        id if id.starts_with("wsl:") => vec!["--exec".into(), "bash".into(), "-lc".into(), c],
         "pwsh" | "powershell" => vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), c],
         "cmd" => vec!["/d".into(), "/c".into(), c],
         _ => vec!["-c".into(), c],
+    }
+}
+
+#[cfg(test)]
+mod run_args_tests {
+    #[test]
+    fn wsl_commands_skip_the_default_shell() {
+        assert_eq!(super::run_args("wsl:Ubuntu", "echo $HOME"), ["--exec", "bash", "-lc", "echo $HOME"]);
     }
 }
 
