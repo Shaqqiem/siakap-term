@@ -6,6 +6,16 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-08
+
+### Added
+- **Move plugin buttons.** Drag a plugin's rail button anywhere on the rail, or focus it and press Alt+Up or
+  Alt+Down. Siakap remembers the place.
+
+### Fixed
+- A plugin that failed to load (for example because Siakap locked while it was loading) now loads at the next unlock
+  instead of only after a restart.
+
 ## [0.16.2] - 2026-12-08
 
 ### Fixed
