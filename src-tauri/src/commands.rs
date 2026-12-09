@@ -1993,6 +1993,12 @@ pub fn wallpaper_clear(app: tauri::AppHandle, st: State<'_, AppState>, target: S
     Ok(())
 }
 
+/// Windows 11: show the snap layouts menu (the pointer rests on the maximise button).
+#[tauri::command]
+pub fn window_snap_layouts() -> bool {
+    siakap_core::process::show_snap_layouts()
+}
+
 /// See-through window: "acrylic" (Windows blurs what's behind the window),
 /// "clear", or "none". The page decides what is see-through.
 #[tauri::command]

@@ -428,6 +428,7 @@ export const api = {
   wallpaperGet: (target: "app" | "term") => invoke<string | null>("wallpaper_get", { target }),
   wallpaperClear: (target: "app" | "term") => invoke<void>("wallpaper_clear", { target }),
   windowBackdrop: (kind: "acrylic" | "clear" | "none") => invoke<void>("window_backdrop", { kind }),
+  windowSnapLayouts: () => invoke<boolean>("window_snap_layouts"),
   adminCheck: (password: string) => invoke<boolean>("admin_check", { password }),
   diagInfo: () => invoke<Record<string, unknown>>("diag_info"),
   fontsList: () => invoke<{ name: string; monospace: boolean }[]>("fonts_list"),

@@ -93,6 +93,14 @@ async function syncMaxButton() {
 }
 $("win-min").addEventListener("click", () => void appWindow.minimize());
 $("win-max").addEventListener("click", () => void appWindow.toggleMaximize());
+// Windows 11's snap layouts menu when the pointer rests on maximise, as on other apps' buttons.
+if (isWindows) {
+  let snapTimer = 0;
+  $("win-max").addEventListener("pointerenter", () => {
+    snapTimer = window.setTimeout(() => void api.windowSnapLayouts().catch(() => {}), 600);
+  });
+  for (const ev of ["pointerleave", "pointerdown"]) $("win-max").addEventListener(ev, () => clearTimeout(snapTimer));
+}
 $("win-close").addEventListener("click", async () => {
   const live = tabs.allPanes().filter((p) => p.status === "connected").length;
   if (live && !$("app").classList.contains("hidden") && tabs.settings?.confirmQuit !== false) {

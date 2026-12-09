@@ -109,6 +109,44 @@ pub fn which(name: &str) -> Option<std::path::PathBuf> {
     None
 }
 
+/// Windows 11's snap layouts menu for Siakap's own window: Siakap draws its own
+/// maximise button, so Windows can't show the menu on hover. Pressing Win+Z opens
+/// it for the window in front, so this only presses it when that window is ours.
+/// Returns false when nothing was pressed.
+pub fn show_snap_layouts() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+            VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+        // SAFETY: plain Win32 calls with values we own; SendInput reads the array we pass.
+        unsafe {
+            let w = GetForegroundWindow();
+            let mut pid = 0u32;
+            if w.is_null() || GetWindowThreadProcessId(w, &mut pid) == 0 || pid != std::process::id() {
+                return false;
+            }
+            // A held modifier would turn Win+Z into another shortcut.
+            if [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|&k| GetAsyncKeyState(k as i32) < 0) {
+                return false;
+            }
+            let key = |vk: u16, up: bool| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 },
+                },
+            };
+            let z = b'Z' as u16;
+            let keys = [key(VK_LWIN, false), key(z, false), key(z, true), key(VK_LWIN, true)];
+            SendInput(keys.len() as u32, keys.as_ptr(), std::mem::size_of::<INPUT>() as i32) == keys.len() as u32
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Wait (up to `timeout`) for another process to end. Used by the update
 /// helper, which may only start the installer once the old Siakap has closed.
 /// Returns true when it ended (or doesn't exist).

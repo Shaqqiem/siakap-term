@@ -315,6 +315,7 @@ pub fn run() {
             commands::wallpaper_get,
             commands::wallpaper_clear,
             commands::window_backdrop,
+            commands::window_snap_layouts,
             commands::admin_check,
             commands::ssh_prompt_answer,
             commands::update_download,
