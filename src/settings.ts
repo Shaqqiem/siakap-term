@@ -23,7 +23,7 @@ import { ACTIONS, comboLabel, comboOf, keysFor, stealsFromTerminal, usableCombo,
 import { pickAnimation } from "./anim/index";
 import { SCRAMBLED_NOTE, exportBackup } from "./bulk";
 import type { Workspace } from "./workspace";
-import { isLoaded, pluginApi, type Plugin } from "./plugins";
+import { isLoaded, isRunning, pluginApi, type Plugin } from "./plugins";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -1123,8 +1123,9 @@ export class SettingsPanel {
           h("p", { class: "muted small" }, "Only install plugins from people you trust. Hold Shift while unlocking to start without plugins."),
         );
         if (!(await confirmDialog("Install plugin with full access?", body, "Install"))) return;
+        const running = isRunning(f.name);
         await pluginApi.installSigned(f);
-        toast(`${f.name} installed.`, "ok");
+        toast(running ? `${f.name} ${f.version} installed. Restart Siakap to use it: the version you had keeps running until then.` : `${f.name} installed.`, running ? "info" : "ok", running ? 8000 : undefined);
         void draw();
         this.onPluginsChanged?.();
       } catch (e) {

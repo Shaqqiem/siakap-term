@@ -35,23 +35,14 @@ pub fn run_capture(program: &str, args: &[&str]) -> std::io::Result<Output> {
 /// program can't block; on timeout our own child is stopped and `TimedOut`
 /// is returned (the caller must then re-check the real state).
 pub fn run_capture_timeout(program: &str, args: &[&str], timeout: std::time::Duration) -> std::io::Result<Output> {
-    use std::io::Read;
     let mut child = command(program, args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let mut out = child.stdout.take();
-    let mut err = child.stderr.take();
-    let t_out = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(o) = out.as_mut() {
-            let _ = o.read_to_end(&mut b);
-        }
-        b
+    let t_out = std::thread::spawn({
+        let o = child.stdout.take();
+        move || drain(o)
     });
-    let t_err = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(e) = err.as_mut() {
-            let _ = e.read_to_end(&mut b);
-        }
-        b
+    let t_err = std::thread::spawn({
+        let e = child.stderr.take();
+        move || drain(e)
     });
     let start = std::time::Instant::now();
     let status = loop {
@@ -71,6 +62,23 @@ pub fn run_capture_timeout(program: &str, args: &[&str], timeout: std::time::Dur
     let stdout = t_out.join().unwrap_or_default();
     let stderr = t_err.join().unwrap_or_default();
     Ok(Output { success: status.success(), stdout: decode(&stdout), stderr: decode(&stderr) })
+}
+
+/// Most output kept from one stream; the rest is read and dropped, so the program never blocks.
+pub const MAX_OUTPUT: usize = 4 << 20;
+
+fn drain(r: Option<impl std::io::Read>) -> Vec<u8> {
+    let mut b = Vec::new();
+    let Some(mut r) = r else { return b };
+    let mut chunk = [0u8; 64 * 1024];
+    while let Ok(n) = r.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        let room = MAX_OUTPUT.saturating_sub(b.len());
+        b.extend_from_slice(&chunk[..n.min(room)]);
+    }
+    b
 }
 
 /// Decode bytes that may be UTF-16LE (with or without BOM) or UTF-8.
@@ -188,6 +196,13 @@ pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::decode;
+
+    #[test]
+    fn output_past_the_limit_is_read_and_dropped() {
+        let big = std::io::Cursor::new(vec![b'x'; super::MAX_OUTPUT + 100_000]);
+        assert_eq!(super::drain(Some(big)).len(), super::MAX_OUTPUT);
+        assert_eq!(super::drain(Some(std::io::Cursor::new(b"hi".to_vec()))), b"hi");
+    }
 
     #[cfg(unix)]
     #[test]

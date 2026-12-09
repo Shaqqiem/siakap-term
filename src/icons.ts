@@ -68,6 +68,8 @@ export const ICON_PACKS = ["line", "solid", "pixel", "tiles", "neon", "iso", "ba
 export type IconPack = (typeof ICON_PACKS)[number];
 
 export function icon(name: string, size = 16, cls = ""): SVGSVGElement {
+  // Names can come from plugins and go into markup below: icon names only.
+  name = name.replace(/[^\w-]/g, "");
   const tpl = document.createElement("template");
   const known = name in P;
   if (known) iconSprite();

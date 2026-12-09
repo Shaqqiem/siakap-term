@@ -2416,10 +2416,12 @@ pub async fn plugin_run(st: State<'_, AppState>, shell: String, command: String,
         return Err(CoreError::invalid("Give one command (at most 64 KB)."));
     }
     let sh = siakap_core::pty::find_shell(&shell)?;
-    let timeout = std::time::Duration::from_secs(u64::from(timeout_secs.unwrap_or(30).clamp(1, 600)));
+    let secs = timeout_secs.unwrap_or(30).clamp(1, 600);
+    // A few seconds' grace, so WSL's own time limit (below) ends the command first.
+    let timeout = std::time::Duration::from_secs(u64::from(secs) + 5);
     let out = tauri::async_runtime::spawn_blocking(move || {
         let mut args: Vec<String> = sh.args.clone();
-        args.extend(run_args(&sh.id, &command));
+        args.extend(run_args(&sh.id, &command, secs));
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         siakap_core::process::run_capture_timeout(&sh.program, &refs, timeout)
     })
@@ -2431,12 +2433,15 @@ pub async fn plugin_run(st: State<'_, AppState>, shell: String, command: String,
 }
 
 /// Arguments that make a shell run one command and exit (passed as one argument, never split).
-fn run_args(shell_id: &str, command: &str) -> Vec<String> {
+fn run_args(shell_id: &str, command: &str, secs: u32) -> Vec<String> {
     let c = command.to_string();
     match shell_id {
         // --exec hands the arguments to bash as they are; with "--" WSL's default shell would
-        // parse the command once more and expand its $variables too early.
-        id if id.starts_with("wsl:") => vec!["--exec".into(), "bash".into(), "-lc".into(), c],
+        // parse the command once more and expand its $variables too early. Ending wsl.exe on
+        // Windows doesn't stop what it started in Linux, so Linux's `timeout` enforces the limit.
+        id if id.starts_with("wsl:") => {
+            ["--exec", "timeout", "-k", "2", &secs.to_string(), "bash", "-lc", command].map(String::from).to_vec()
+        }
         "pwsh" | "powershell" => vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), c],
         "cmd" => vec!["/d".into(), "/c".into(), c],
         _ => vec!["-c".into(), c],
@@ -2447,7 +2452,10 @@ fn run_args(shell_id: &str, command: &str) -> Vec<String> {
 mod run_args_tests {
     #[test]
     fn wsl_commands_skip_the_default_shell() {
-        assert_eq!(super::run_args("wsl:Ubuntu", "echo $HOME"), ["--exec", "bash", "-lc", "echo $HOME"]);
+        assert_eq!(
+            super::run_args("wsl:Ubuntu", "echo $HOME", 30),
+            ["--exec", "timeout", "-k", "2", "30", "bash", "-lc", "echo $HOME"]
+        );
     }
 }
 

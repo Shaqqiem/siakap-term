@@ -54,6 +54,8 @@ export const pluginApi = {
 const BASE = isWindows ? "http://siakapplugin.localhost/" : "siakapplugin://localhost/";
 const loaded = new Map<string, string>(); // script url → plugin name (full access)
 const loadedIds = new Set<string>();
+// Names running this run: a plugin removed and installed again (new id) must not start a second copy.
+const loadedNames = new Set<string>();
 let skipThisRun = false;
 
 /** Hold Shift while unlocking to start without plugins (if one breaks the app). */
@@ -310,8 +312,9 @@ export async function loadPlugins(host: PluginHost) {
     );
   }
   for (const p of plugins.filter((x) => x.enabled && x.grant !== "full")) {
-    if (loadedIds.has(p.id)) continue;
+    if (loadedIds.has(p.id) || loadedNames.has(p.name)) continue;
     loadedIds.add(p.id);
+    loadedNames.add(p.name);
     // Opaque origin (no allow-same-origin): no access to this window, and the
     // backend refuses its calls. Its own CSP also blocks every request.
     const srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script src="${BASE}sandbox/runtime.js"></script><script src="${BASE}sandbox/${p.id}.js"></script>`;
@@ -327,8 +330,9 @@ export async function loadPlugins(host: PluginHost) {
   if (full.length) (window as unknown as { siakap?: unknown }).siakap ??= makeApi(host);
   for (const p of full) {
     const url = `${BASE}${p.id}.js`;
-    if (loadedIds.has(p.id)) continue;
+    if (loadedIds.has(p.id) || loadedNames.has(p.name)) continue;
     loadedIds.add(p.id);
+    loadedNames.add(p.name);
     loaded.set(url, p.name);
     await new Promise<void>((done) => {
       const s = h("script", { src: url, crossorigin: "anonymous", "data-plugin": p.name });
@@ -336,6 +340,7 @@ export async function loadPlugins(host: PluginHost) {
       s.addEventListener("error", () => {
         // Try again next time (e.g. Siakap locked while it loaded).
         loadedIds.delete(p.id);
+        loadedNames.delete(p.name);
         loaded.delete(url);
         s.remove();
         toast(`Plugin "${p.name}" could not be loaded.`, "error");
@@ -349,3 +354,5 @@ export async function loadPlugins(host: PluginHost) {
 
 /** Plugins that were loaded this run (turning one off needs a restart). */
 export const isLoaded = (id: string) => loadedIds.has(id);
+/** A plugin with this name already runs this run (a new version needs a restart). */
+export const isRunning = (name: string) => loadedNames.has(name);
