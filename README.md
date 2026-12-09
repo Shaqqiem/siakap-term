@@ -88,7 +88,8 @@ npm run tauri dev
 npm run tauri build
 ```
 
-Tests run with `cargo test -p siakap-core` and `npm test`. See the [guide](docs/GUIDE.md#building-from-source) for more.
+Tests run with `cargo test -p siakap-core` and `npm test`; tests that drive the whole app are in
+[tests/e2e](tests/e2e/README.md). See the [guide](docs/GUIDE.md#building-from-source) for more.
 
 </details>
 

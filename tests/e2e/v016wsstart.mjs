@@ -1,0 +1,64 @@
+// 0.16: workspaces = saved desktops; opening one connects every session.
+import fs from "node:fs";
+const [APP, OUT] = process.argv.slice(2);
+const D = "http://127.0.0.1:4444";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const post = async (p, b) => { const j = await (await fetch(D + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).json(); if (j.value?.error) throw new Error(j.value.message); return j.value; };
+const get = async (p) => (await (await fetch(D + p)).json()).value;
+let sid = (await post("/session", { capabilities: { alwaysMatch: { "tauri:options": { application: APP } } } })).sessionId;
+const js = (script, args = []) => post(`/session/${sid}/execute/sync`, { script, args });
+const ajs = (script) => post(`/session/${sid}/execute/async`, { script, args: [] });
+const el = async (css) => Object.values(await post(`/session/${sid}/element`, { using: "css selector", value: css }))[0];
+const type = async (css, text) => post(`/session/${sid}/element/${await el(css)}/value`, { text });
+const shot = async (n) => fs.writeFileSync(`${OUT}/${n}.png`, Buffer.from(await get(`/session/${sid}/screenshot`), "base64"));
+const waitFor = async (d, fn, ms = 15000) => { const t = Date.now(); for (;;) { const v = await fn().catch(() => null); if (v) return v; if (Date.now() - t > ms) throw new Error("timeout " + d); await sleep(150); } };
+const ok = (m) => console.log("PASS " + m);
+const CTRL = "\uE009", SHIFT = "\uE008", ENTER = "\uE007", ESC = "\uE00C", DOWN = "\uE015";
+const keys = (ks) => post(`/session/${sid}/actions`, { actions: [{ type: "key", id: "k", actions: ks.flatMap((k) => [{ type: "keyDown", value: k }]).concat([...ks].reverse().map((k) => ({ type: "keyUp", value: k }))) }] });
+const termText = () => js("const p=document.querySelector('.tab-content:not(.hidden) .pane.focused .xterm-rows');return p?p.innerText:''");
+const clickText = (sel, text) => js(`const e=[...document.querySelectorAll(arguments[0])].find(x=>x.textContent.trim()===arguments[1]); if(!e) return false; e.click(); return true;`, [sel, text]);
+const macroRow = (name) => `[...document.querySelectorAll('#panel-macros .macro-row')].find(r=>r.querySelector('.name').firstChild.textContent===${JSON.stringify(name)})`;
+const focusTerm = () => js("document.querySelector('.tab-content:not(.hidden) .pane.focused .xterm-helper-textarea').focus()");
+const clip = async () => JSON.parse(await ajs("const cb=arguments[0]; window.__TAURI_INTERNALS__.invoke('clipboard_read').then(t=>cb(JSON.stringify(t)), e=>cb(JSON.stringify('ERR '+e)))"));
+const FP = process.argv[4];
+const paneTexts = () => js("return [...document.querySelectorAll('.tab-content:not(.hidden) .pane .xterm-rows')].map(p=>p.innerText)");
+const palette = async (q) => {
+  await js("document.getElementById('btn-palette').click()");
+  await waitFor("palette", () => js("return !!document.querySelector('.modal .palette-results')"));
+  await type(".modal input", q);
+  await sleep(150);
+  return js("return [...document.querySelectorAll('.modal .palette-result')].map(b=>b.querySelector('.pl-label').textContent)");
+};
+const save = (patch) => ajs(`const cb=arguments[arguments.length-1]; const I=window.__TAURI_INTERNALS__; I.invoke('settings_get').then(s=>I.invoke('settings_save',{settings:Object.assign(s,${JSON.stringify(patch)})})).then(r=>cb(r),e=>cb({err:String(e)}))`);
+const rect = (sel) => js(`const e=document.querySelector(${JSON.stringify(sel)}); if(!e||e.offsetParent===null&&getComputedStyle(e).position!=='fixed') return null; const r=e.getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height}`);
+const btn = (label) => `[...document.querySelectorAll('.modal-actions button')].find(b=>b.textContent===${JSON.stringify(label)})`;
+const toasts = () => js("return [...document.querySelectorAll('.toast')].map(t=>t.textContent)");
+const sec = () => js("return document.querySelector('.admin-plugins')?.innerText ?? ''");
+const clickIn = (text) => js(`const b=[...document.querySelectorAll('.admin-plugins button')].find(b=>b.textContent===${JSON.stringify(text)}); if(!b) return false; b.click(); return true;`);
+const scriptLoads = (id) => ajs(`const cb=arguments[0]; const s=document.createElement('script'); s.src=(navigator.userAgent.includes('Windows')?'http://siakapplugin.localhost/':'siakapplugin://localhost/')+${JSON.stringify(id)}+'.js'; s.onload=()=>cb('load'); s.onerror=()=>cb('error'); document.head.append(s);`);
+const seen = () => js("window.__seen ??= new Set(); for (const t of document.querySelectorAll('.toast')) window.__seen.add(t.textContent); if (!window.__obs) { window.__obs = new MutationObserver(() => { for (const t of document.querySelectorAll('.toast')) window.__seen.add(t.textContent); }); window.__obs.observe(document.body, { childList: true, subtree: true }); } return [...window.__seen]");
+const PW = "correct horse battery";
+const mk = (name, script) => ajs(`const cb=arguments[0]; window.__TAURI_INTERNALS__.invoke('session_save',{input:{session:{id:'',name:${JSON.stringify(name)},folder:'',kind:'local',host:'',port:22,user:'',auth:'auto',keyPath:'',shell:'',postConnectMacro:null,serial:{port:'',baud:9600,dataBits:8,parity:'none',stopBits:1,flow:'none'},startupScript:${JSON.stringify(script)},startupEnabled:true,startupDir:''},password:null,clearPassword:false}}).then(id=>cb(id),e=>cb('ERR '+JSON.stringify(e)))`);
+try {
+  await waitFor("lock", () => js("return document.getElementById('lock-submit').textContent==='Create vault'"));
+  await type("#lock-pass", PW); await type("#lock-pass2", PW);
+  await js("document.getElementById('lock-submit').click()");
+  await waitFor("app", () => js("return !document.getElementById('app').classList.contains('hidden')"));
+  await sleep(1500); await js("document.querySelector('.tour-skip')?.click()"); await seen();
+  const a = await mk("one", "echo started-one"), b = await mk("two", "echo started-two");
+  const ws = await ajs(`const cb=arguments[0]; window.__TAURI_INTERNALS__.invoke('workspace_save',{name:'work',tabs:[{type:'leaf',session:${JSON.stringify(a)}},{type:'leaf',session:${JSON.stringify(b)}}],replace:false}).then(cb,e=>cb('ERR '+JSON.stringify(e)))`);
+  if (String(ws).startsWith("ERR")) throw new Error(ws);
+  await js("document.getElementById('btn-lock').click()");
+  await waitFor("locked", () => js("return document.getElementById('lock-submit').textContent==='Unlock'"));
+  await type("#lock-pass", PW); await js("document.getElementById('lock-submit').click()");
+  await waitFor("unlocked", () => js("return !document.getElementById('app').classList.contains('hidden')")); await sleep(1000);
+  await js("document.getElementById('btn-workspace').click()");
+  await waitFor("ws card", () => js("return !!document.querySelector('.tv-ws .tv-ws-main')"));
+  await js("document.querySelector('.tv-ws .tv-ws-main').click()");
+  await sleep(6000);
+  const texts = [];
+  for (let i = 0; i < 3; i++) { await js(`document.querySelectorAll('.tabbar .tab')[${i}]?.click()`); await sleep(700); texts.push(await termText()); }
+  console.log(JSON.stringify(texts.map(t=>t.slice(-200))), JSON.stringify(await seen()));
+  if (!texts.some(t => /started-one/.test(t)) || !texts.some(t => /started-two/.test(t))) throw new Error("startup not run");
+  ok("opening a workspace runs each session's startup commands");
+} finally { await fetch(`${D}/session/${sid}`, { method: "DELETE" }); }

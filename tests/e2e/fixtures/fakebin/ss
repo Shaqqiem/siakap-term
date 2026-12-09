@@ -1,0 +1,4 @@
+#!/bin/bash
+# Test stand-in: reports a listener when something accepts on 127.0.0.1:8081.
+(exec 3<>/dev/tcp/127.0.0.1/8081) 2>/dev/null && echo 'LISTEN 0 128 127.0.0.1:8081 0.0.0.0:* users:(("python3",pid=1,fd=3))'
+exit 0

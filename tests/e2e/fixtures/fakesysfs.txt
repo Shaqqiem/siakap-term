@@ -1,0 +1,10 @@
+/sys/bus/usb/devices/1-1/idVendor:1050
+/sys/bus/usb/devices/1-1/busnum:1
+/sys/bus/usb/devices/1-1/devnum:3
+/sys/bus/usb/devices/1-1:1.1/bInterfaceClass:03
+/sys/bus/usb/devices/1-1:1.1/ep_04/bEndpointAddress:04
+/sys/bus/usb/devices/1-1:1.1/ep_04/bmAttributes:03
+/sys/bus/usb/devices/1-1:1.1/ep_04/wMaxPacketSize:0040
+/sys/bus/usb/devices/1-1:1.1/ep_84/bEndpointAddress:84
+/sys/bus/usb/devices/1-1:1.1/ep_84/bmAttributes:03
+/sys/bus/usb/devices/1-1:1.1/ep_84/wMaxPacketSize:0040

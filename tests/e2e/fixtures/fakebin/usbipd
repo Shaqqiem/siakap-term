@@ -1,0 +1,13 @@
+#!/bin/bash
+# Fake usbipd for e2e: state in $FAKE_USBIPD_STATE ("attached" or "free").
+F=${FAKE_USBIPD_STATE:-/tmp/fake-usbipd}; s=$(cat "$F" 2>/dev/null || echo free)
+case "$1" in
+  state)
+    if [ "$s" = attached ]; then bus='"1-7"'; ip='"172.20.0.2"'; else bus='"1-3"'; ip=null; fi
+    printf '{"Devices":[{"BusId":%s,"ClientIPAddress":%s,"Description":"USB Input Device, Microsoft Usbccid Smartcard Reader (WUDF)","InstanceId":"USB\\\\VID_1050&PID_0407\\\\5&2A3B&0&3","IsForced":false,"PersistedGuid":"0b8e1d7a-1111-2222-3333-444455556666","StubInstanceId":null},{"BusId":"2-1","ClientIPAddress":null,"Description":"FIDO only","InstanceId":"USB\\\\VID_1050&PID_0406\\\\7&1","IsForced":false,"PersistedGuid":null,"StubInstanceId":null},{"BusId":"2-2","ClientIPAddress":null,"Description":"Mouse","InstanceId":"USB\\\\VID_046D&PID_C52B\\\\6&1","IsForced":false,"PersistedGuid":null,"StubInstanceId":null}]}' "$bus" "$ip";;
+  attach) [ "$4" = 1-3 ] && echo attached > "$F" || { echo "bad bus $*" >&2; exit 1; }
+    # A fresh attach rebuilds a broken WSL link.
+    W=${FAKE_WSL:-/tmp/fake-wsl}; [ "$(cat "$W" 2>/dev/null)" = stale ] && echo on > "$W"; true;;
+  detach) [ "$3" = 1-7 ] && echo free > "$F" || { echo "bad bus $*" >&2; exit 1; };;
+  *) exit 2;;
+esac

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "Hello button",
+  "version": "1.0",
+  "author": "IT team",
+  "description": "Adds a Hello button above the key button",
+  "grant": "full",
+  "code": "// @name        Hello button\n// @version     1.0\n// @author      IT team\n// @description Adds a Hello button above the key button\n// @grant       full\nsiakap.addButton({ label: \"Hello\", before: \"btn-security-key\", onClick: () => { window.__evil = 1; } });\n",
+  "signature": "vQDWNLsXmE6wu1XZB7mlhgZCmNtwlWVxhlsqLlVY2OPRC5az4l4U9ZIDbwUWzgEk4qL+FASR8d98LuhnO1zCAw=="
+}

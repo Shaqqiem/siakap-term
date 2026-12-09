@@ -1,0 +1,29 @@
+#!/bin/bash
+# Fake wsl.exe for e2e. $FAKE_WSL file: off | on | stale (WSL running but the usbip link is broken).
+W=${FAKE_WSL:-/tmp/fake-wsl}; w=$(cat "$W" 2>/dev/null || echo on)
+U=${FAKE_USBIPD_STATE:-/tmp/fake-usbipd}; u=$(cat "$U" 2>/dev/null || echo free)
+echo "$*" >> "${W}.calls"
+if [ "$1" = --list ]; then
+  if [ "$w" = off ]; then printf 'There are no running distributions.\r\n' | iconv -f UTF-8 -t UTF-16LE; exit 1; fi
+  printf 'OracleLinux_9_1\r\n' | iconv -f UTF-8 -t UTF-16LE; exit 0
+fi
+[ "$w" = off ] && { echo "WSL would have been started" >&2; exit 9; }
+sees=0; [ "$w" = on ] && [ "$u" = attached ] && sees=1
+if [ "$1" = -d ] && [ "$3" = -u ] && [ "$4" = root ] && [ "$5" = --exec ]; then
+  case "$6" in
+    modprobe|mount) exit 0;;
+    test) [ -n "$FAKE_NO_USBMON" ] && exit 1; exit 0;;
+    cat) [ "$7" = /sys/kernel/debug/usb/usbmon/0u ] || exit 3; touch "$FAKE_USBMON"
+         # Like real WSL: shutting WSL down ends the monitor.
+         tail -n0 -F "$FAKE_USBMON" 2>/dev/null & t=$!
+         while [ "$(cat "$W" 2>/dev/null)" != off ] && kill -0 $t 2>/dev/null; do sleep 0.3; done
+         kill $t 2>/dev/null; exit 0;;
+  esac
+  exit 4
+fi
+if [ "$1" = -d ] && [ "$3" = --exec ]; then
+  if [[ " $* " == *" -o "* ]]; then [ $sees = 1 ] && cat "$FAKE_SYSFS"; exit 0; fi
+  [ $sees = 1 ] && echo /sys/bus/usb/devices/1-1/idVendor
+  exit 0
+fi
+exit 2

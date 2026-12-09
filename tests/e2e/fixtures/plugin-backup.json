@@ -1,0 +1,13 @@
+{
+  "format": "tabby-personal-sidebar", "version": 1,
+  "macros": [
+    {"id":"siakap-1","name":"Port status","script":"echo port-{{Switch port}}-status","folder":"ncp/nv","editBeforeRun":false,"parameterDefaults":{"Switch port":"Gi1/0/1"}},
+    {"id":"siakap-2","name":"Uptime","script":"uptime -p","folder":"ncp"}
+  ],
+  "folders": ["ncp/nv"],
+  "sessions": [
+    {"id":"ssh:custom:lab","type":"ssh","name":"lab box","group":"g1","options":{"host":"127.0.0.1","port":2222,"user":"siakaptest","auth":"password"}}
+  ],
+  "groups": [{"id":"g1","name":"Lab"}],
+  "startupMacros": {"ssh:custom:lab": {"postConnectScript":"echo startup-ran-$((1+1))","workingDirectory":"/tmp","enabled":true}}
+}
