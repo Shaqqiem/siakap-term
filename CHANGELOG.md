@@ -6,6 +6,12 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.5] - 2026-12-09
+
+### Added
+- **Snap layouts on Windows 11.** Rest the pointer on Siakap's maximise button to get the same snap layouts menu as
+  other windows.
+
 ## [0.16.4] - 2026-12-08
 
 ### Fixed
