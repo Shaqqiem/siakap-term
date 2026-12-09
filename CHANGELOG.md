@@ -6,6 +6,15 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.6] - 2026-12-09
+
+### Fixed
+- Installing a new version of a plugin that is running, or installing a removed plugin again, no longer starts a
+  second copy next to the first. Siakap says to restart to use the new version.
+- A plugin command run in WSL (`siakap.run`) now stops at its time limit inside WSL too, instead of running on there.
+- A plugin command that prints a huge amount keeps the first 4 MB of its output instead of filling memory.
+- Icon names given by plugins are checked before they are shown.
+
 ## [0.16.5] - 2026-12-09
 
 ### Added
