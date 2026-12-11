@@ -158,6 +158,48 @@ is kept. On a Mac, ⌘ replaces Ctrl+Shift in the shortcuts (⌘T new tab, ⌘C 
 pane); Ctrl+C still goes to the terminal. The security-key button and *open without the master password* are
 Windows-only.
 
+**On Linux** (x64; tested on Ubuntu 24.04): there's no ready-made download, so you build the package once on your
+machine. It takes about 5 minutes.
+
+1. Install the build tools. On Ubuntu or Debian:
+
+   ```bash
+   sudo apt install build-essential curl wget file git libssl-dev libxdo-dev libudev-dev libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+   ```
+
+   On Fedora (not tested):
+
+   ```bash
+   sudo dnf install @c-development curl wget file git openssl-devel libxdo-devel systemd-devel webkit2gtk4.1-devel librsvg2-devel libappindicator-gtk3-devel
+   ```
+
+2. Install Rust from [rustup.rs](https://rustup.rs) and Node.js 22 or newer (from [nodejs.org](https://nodejs.org)
+   or your distribution).
+3. Get the code and build the package (you need access to this repository):
+
+   ```bash
+   git clone https://github.com/Shaqqiem/siakap-term.git
+   cd siakap-term
+   npm ci
+   npm run tauri build -- --bundles deb
+   ```
+
+   On Fedora, use `--bundles rpm`. For one file that runs without installing, use `--bundles appimage`.
+4. Install it. On Ubuntu or Debian:
+
+   ```bash
+   sudo apt install ./target/release/bundle/deb/*.deb
+   ```
+
+   On Fedora, run `sudo dnf install ./target/release/bundle/rpm/*.rpm`. The AppImage is in
+   `target/release/bundle/appimage/`: make it executable with `chmod +x` and run it.
+5. Open **Siakap Terminal** from your applications menu, or run `siakap-terminal`.
+
+To update on Linux, run `git pull` in the `siakap-term` folder, then repeat steps 3 and 4. Your vault in
+`~/.local/share/dev.siakap.terminal` is kept. **Check for updates** in Settings → About still tells you when there's
+a new version, but **Download and install** is Windows-only. Opening without the master password and the security-key
+button are Windows-only too. Local tabs use your login shell (bash, zsh and others).
+
 **Updating:** Siakap's releases are private, so first add your GitHub access token under **Settings → About → Update
 access** (a fine-grained token with access to `Shaqqiem/siakap-term` only and **Contents: Read-only**). Then click
 **Check for updates** in Settings → About, then **Download and install**: Siakap downloads the
@@ -349,8 +391,8 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run tauri build -- --target universal-apple-darwin
 ```
 
-On Linux you'll also need the WebKitGTK and udev development packages:
-`libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libudev-dev`.
+On Linux, install the packages listed under *Installing → On Linux*, then build a package with
+`npm run tauri build -- --bundles deb` (or `rpm`, `appimage`).
 
 ### Tests
 

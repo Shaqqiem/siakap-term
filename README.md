@@ -76,6 +76,8 @@ background checks. It only connects where you tell it to.
 
 Updates arrive through **Settings → About**. Windows 10 or 11, x64.
 
+**On Linux**, build the package yourself in a few commands: see [Installing on Linux](docs/GUIDE.md#installing).
+
 <details>
 <summary><b>Build from source</b></summary>
 <br>
