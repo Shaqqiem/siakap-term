@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanName, cleanRun, feed, festivals, fresh, growth, parseSave, stageOf } from "./kapistate.ts";
+import { buy, care, cleanName, cleanRun, coinsFor, dailyCoins, eat, feed, festivals, fresh, growth, neediest, parseSave, stageOf, tick } from "./kapistate.ts";
 
 test("Kapi grows: fry, juvenile at 3 fish, big at 8", () => {
   assert.deepEqual([0, 2, 3, 7, 8, 50].map(stageOf), [0, 0, 1, 1, 2, 2]);
@@ -22,11 +22,12 @@ test("feeding unlocks coral and the golden rock once", () => {
 });
 
 test("a damaged or hand-edited save falls back safely", () => {
-  assert.deepEqual(parseSave(null, 100), fresh(100));
-  assert.deepEqual(parseSave("{oops", 100), fresh(100));
-  assert.deepEqual(parseSave('"x"', 100), fresh(100));
+  const noClock = (k: ReturnType<typeof fresh>) => ({ ...k, at: 0 });
+  assert.deepEqual(noClock(parseSave(null, 100)), noClock(fresh(100)));
+  assert.deepEqual(noClock(parseSave("{oops", 100)), noClock(fresh(100)));
+  assert.deepEqual(noClock(parseSave('"x"', 100)), noClock(fresh(100)));
   const s = parseSave(JSON.stringify({ name: "  Ikan\u0007‮  ", fish: -4, gold: "yes", coral: true, since: 999 }), 100);
-  assert.deepEqual(s, { name: "Ikan", fish: 0, gold: false, coral: true, router: false, since: 100 });
+  assert.deepEqual(noClock(s), noClock({ ...fresh(100), name: "Ikan", coral: true }));
   assert.equal(parseSave(JSON.stringify({ name: "", fish: 2.5 }), 100).name, "Kapi");
   assert.equal(cleanName("a".repeat(40)).length, 16);
 });
@@ -47,4 +48,56 @@ test("festival weeks: from three days before, for as long as each lasts", () => 
   assert.deepEqual(festivals(new Date(2026, 10, 15)), ["deepavali"]);
   assert.deepEqual(festivals(new Date(2026, 10, 16)), []);
   assert.deepEqual(festivals(new Date(2029, 1, 14)), ["raya", "cny"]);
+});
+
+test("needs drop over time, slower and never below 15 while away", () => {
+  const s = fresh(100);
+  s.at = 0;
+  tick(s, 4 * 3_600_000);
+  assert.equal(s.hunger, 60);
+  assert.equal(s.clean, 80);
+  const a = fresh(100);
+  a.at = 0;
+  tick(a, 100 * 3_600_000, true);
+  assert.equal(a.hunger, 15);
+  assert.equal(neediest(a), "hunger");
+  const z = fresh(100);
+  z.at = 0;
+  z.asleep = true;
+  z.energy = 40;
+  tick(z, 10 * 3_600_000);
+  assert.equal(z.energy, 100);
+  assert.equal(z.asleep, false, "wakes up when rested");
+});
+
+test("eating takes the best fish first; the shop needs coins and sells once", () => {
+  const s = fresh(1);
+  s.hunger = 10;
+  s.pantry = { tilapia: 2, golden: 1 };
+  assert.equal(eat(s), "golden");
+  assert.equal(s.hunger, 55);
+  assert.equal(eat(s), "tilapia");
+  assert.equal(eat(s), "tilapia");
+  assert.equal(eat(s), null);
+  assert.deepEqual(s.pantry, {});
+  s.coins = 30;
+  assert.equal(buy(s, "castle"), false);
+  assert.equal(buy(s, "duck"), true);
+  assert.equal(buy(s, "duck"), false);
+  assert.equal(s.coins, 10);
+  care(s, "clean");
+  assert.equal(s.clean, 100);
+  assert.equal(dailyCoins(s, 5), 10);
+  assert.equal(dailyCoins(s, 5), 0);
+  assert.equal(coinsFor(0), 0);
+  assert.equal(coinsFor(3), 1);
+  assert.equal(coinsFor(250), 25);
+});
+
+test("a saved pet with junk in its care fields loads safely", () => {
+  const s = parseSave(JSON.stringify({ name: "X", hunger: 500, pantry: { "<b>": 3, siakap: 2, keli: -1 }, owned: ["duck", "hack"], coins: "9" }), 10);
+  assert.equal(s.hunger, 80);
+  assert.deepEqual(s.pantry, { siakap: 2 });
+  assert.deepEqual(s.owned, ["duck"]);
+  assert.equal(s.coins, 20);
 });

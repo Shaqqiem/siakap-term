@@ -6,6 +6,19 @@ from this file.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
+### Added
+- Kapi needs looking after: food, fun, energy and clean, with Feed, Play, Clean and Lights buttons on its card. Fish you
+  catch go into its pantry and earn coins (ten more each day you visit) to spend in Kapi's shop on things for the bowl
+  or room. A dot on the bowl means something is low. Needs drop slowly, more slowly while Siakap is closed, and never
+  below 15 then.
+- Fishing: the sky follows your clock, from sunrise to night with the real moon phase. It rains now and then, and fish
+  bite more in the rain. Splashes, the catch leaping out of the water, the rod bending, and big banners for new fish,
+  records and streaks.
+- Fishing: let go at full power for a perfect cast (points ×1.5). New catches: a giant siakap that fights hard, and
+  treasure chests.
+
 ## [0.16.8] - 2026-12-13
 
 ### Security

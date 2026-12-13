@@ -904,3 +904,18 @@ details.organise > summary .muted { font-weight: 400; }
 .tv-ws-save:hover:not(:disabled), .tv-ws-save:focus-visible { color: var(--fg); border-color: var(--accent); }
 .tv-ws-save:disabled { opacity: .5; cursor: default; }
 @media (max-width: 640px) { .taskview { padding: 16px; } }
+.kapi-needs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 10px; }
+.kapi-need { display: flex; flex-direction: column; gap: 3px; }
+.kapi-meter { height: 6px; border-radius: 999px; background: var(--bg3); overflow: hidden; }
+.kapi-meter i { display: block; height: 100%; background: var(--ok, #3fb950); transition: width .4s; }
+.kapi-meter i.low { background: var(--warn); }
+.kapi-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.kapi-actions button { padding: 5px 0; font-size: 12px; }
+.kapi-coins { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); }
+.kapi-shop { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.kapi-shop:not(:empty) { margin-top: 6px; }
+.kapi-item { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; padding: 5px 8px; }
+.kapi-item.got { opacity: .6; }
+.rail button.kapi-bowl.needs { position: relative; }
+.kapi-bowl.needs::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); animation: pulse 1.6s infinite; }
+@media (prefers-reduced-motion: reduce) { .kapi-bowl.needs::after { animation: none; } }

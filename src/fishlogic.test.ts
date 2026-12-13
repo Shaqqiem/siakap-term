@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FISH_SPECS, fightStep, pickKind, points, record, rollWeight, seeded, streakBonus, type Book, type Fight, type FishKind } from "./fishlogic.ts";
+import { FISH_SPECS, fightStep, isFullMoon, moonPhase, pickKind, points, record, rollWeight, seeded, streakBonus, type Book, type Fight, type FishKind } from "./fishlogic.ts";
 
 test("every kind appears, golden siakap is rare, boots are rarer than fish", () => {
   const rng = seeded(1);
@@ -79,4 +79,10 @@ test("a streak adds 10% per fish after the first, capped at double", () => {
   assert.equal(streakBonus(1), 1);
   assert.equal(streakBonus(3), 1.2);
   assert.equal(streakBonus(50), 2);
+});
+
+test("moon phase: full and new moons land on known dates", () => {
+  assert.ok(isFullMoon(new Date(Date.UTC(2026, 11, 24, 12))), "24 Dec 2026 is a full moon");
+  assert.ok(moonPhase(new Date(Date.UTC(2026, 11, 9, 12))) < 0.04 || moonPhase(new Date(Date.UTC(2026, 11, 9, 12))) > 0.96, "9 Dec 2026 is a new moon");
+  assert.ok(!isFullMoon(new Date(Date.UTC(2026, 11, 13, 12))));
 });

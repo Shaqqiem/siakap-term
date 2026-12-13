@@ -5,7 +5,7 @@
 import { decorativeMotionAllowed } from "./motion";
 import { specialDay } from "./eggs";
 import { COLOURS, FISH, GOLD, paintCrown } from "./screensaver";
-import { cleanName, cleanRun, dayNumber, feed, festivals, growth, isRoyal, parseSave, STAGES, stageOf, type Festival, type KapiSave, type Unlock } from "./kapistate";
+import { buy, care, cleanName, cleanRun, coinsFor, dailyCoins, dayNumber, eat, feed, festivals, growth, isRoyal, neediest, NEEDS, parseSave, SHOP, STAGES, stageOf, tick, type Festival, type KapiSave, type Need, type Unlock } from "./kapistate";
 import { h, isModalOpen } from "./ui";
 import { CAT, CAT_COLOURS, DOG, DOG_COLOURS, type Pose } from "./pets";
 
@@ -31,7 +31,7 @@ export type KapiEvent =
   | { e: "newkey" | "changed" | "changedDone" | "touch" | "touchDone" }
   | { e: "newkeyDone"; trusted: boolean }
   | { e: "macroStart" | "macroLine" | "macroEnd" }
-  | { e: "catch"; kind: string };
+  | { e: "catch"; kind: string; points?: number };
 
 let sink: ((ev: KapiEvent) => void) | null = null;
 /** Tell Kapi something happened. Does nothing while it's switched off. */
@@ -80,6 +80,23 @@ const DECOS: [Unlock, string, string][] = [
   ["rock", "", "golden siakap"],
 ];
 const KEY = "siakap.kapi";
+const NEED_LINES: Record<Need, string> = {
+  hunger: "Lapar... is there fish in the pantry?",
+  fun: "Bosan lah. Play with me?",
+  energy: "So sleepy. Lights off for a bit?",
+  clean: "The water's getting murky.",
+};
+const NEED_NAMES: Record<Need, string> = { hunger: "Food", fun: "Fun", energy: "Energy", clean: "Clean" };
+const FOOD_LINES: Record<string, string> = { kembung: "Kembung! My favourite.", tilapia: "Tilapia again? Okay lah.", keli: "Keli. Crunchy.", giant: "A whole gergasi. I'm stuffed." };
+// Words typed outside a terminal or a field that Kapi reacts to (spaces ignored).
+const WORDS: [string, string][] = [
+  ["durian", "Bau apa ni?! Close the window!"],
+  ["tehtarik", "Teh tarik kurang manis, satu. For me?"],
+  ["goodnight", "Selamat malam. Lights off?"],
+  ["selamatmalam", "Selamat malam. Lights off?"],
+  ["makan", "Makan? I'm in."],
+  ["kopi", "Kopi O? You're up late again."],
+];
 const IDLE_MS = 5 * 60_000;
 const LONG_MS = 5000;
 const pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
@@ -92,6 +109,14 @@ interface Look {
   tilt?: number;
   lamp?: boolean;
   crown?: boolean;
+  songkok?: boolean;
+}
+
+function songkok(g: CanvasRenderingContext2D, x: number, y: number, px: number) {
+  g.fillStyle = "#121212";
+  g.fillRect(x, y, 5 * px, 2.2 * px);
+  g.fillStyle = "#2c2c2c";
+  g.fillRect(x, y, 5 * px, 0.6 * px);
 }
 
 /** The screensaver's siakap, with closed eyes, a squint, a tilt and a headlamp. */
@@ -110,6 +135,7 @@ function paint(g: CanvasRenderingContext2D, x: number, y: number, px: number, di
     }
   });
   if (o.crown) paintCrown(g, x, y, px, dir);
+  else if (o.songkok) songkok(g, x + (dir === 1 ? 12 : 4) * px, y - 2 * px, px);
   if (o.lamp) {
     const ex = dir === 1 ? x + 17 * px : x + 4 * px;
     g.fillStyle = "#3a3f47";
@@ -167,6 +193,12 @@ export class Companion {
   private typed = "";
   private greetedDay = 0;
   private midnightDay = 0;
+  private tehDay = -1;
+  private lastNeed: Need | null = null;
+  private shopOpen = false;
+  private scrub = 0;
+  private openedAt = Date.now();
+  private restSaid = false;
   private thermosDay = 0;
   private fest: { day: number; list: Festival[] } = { day: -1, list: [] };
 
@@ -193,24 +225,36 @@ export class Companion {
       (e) => {
         const t = e.target as HTMLElement | null;
         if (!this.on || e.key.length !== 1 || t?.closest?.(".xterm, input, textarea, select, [contenteditable]")) return void (this.typed = "");
+        if (e.key === " ") return;
         this.typed = (this.typed + e.key.toLowerCase()).slice(-16);
-        if (this.typed.endsWith(this.save.name.toLowerCase())) {
+        if (this.typed.endsWith(this.save.name.toLowerCase().replace(/ /g, ""))) {
           this.typed = "";
           this.setMood("happy");
           this.vy = -1.8;
           this.say("You called?", false, 2000, true);
+          return;
         }
+        const w = WORDS.find(([word]) => this.typed.endsWith(word));
+        if (!w) return;
+        this.typed = "";
+        this.say(w[1], false, 3500, true);
+        if (w[0] === "durian") ((this.hide = true), window.setTimeout(() => (this.hide = false), 4000));
+        else if (w[0] === "tehtarik") this.tehDay = dayNumber();
+        else if (w[0] === "makan") ((this.save.hunger = Math.max(0, this.save.hunger - 1)), this.setMood("happy"));
+        else this.setMood("happy");
+        this.kick();
       },
       true,
     );
     this.named();
     const seen = () => {
       this.lastInput = Date.now();
-      if (this.mood === "sleep") this.setMood("swim");
+      if (this.mood === "sleep" && !this.save.asleep) this.setMood("swim");
     };
     window.addEventListener("keydown", seen, { capture: true, passive: true });
     window.addEventListener("pointerdown", seen, { capture: true, passive: true });
     window.setInterval(() => {
+      this.care();
       if (this.on && this.mood !== "sleep" && !this.until && Date.now() - this.lastInput > IDLE_MS) this.setMood("sleep", 0);
       const d = new Date();
       if (this.on && d.getHours() === 0 && d.getMinutes() === 0 && this.midnightDay !== dayNumber(d) && this.el.offsetParent) {
@@ -251,7 +295,9 @@ export class Companion {
   // ------------------------------------------------------------ events
 
   private onEvent(ev: KapiEvent) {
-    if (this.mood === "sleep" && ev.e !== "running") this.setMood("swim");
+    // Lights off: only catches and anything about keys or servers get through.
+    if (this.save.asleep && !/^(catch|newkey|changed|touch)/.test(ev.e)) return;
+    if (this.mood === "sleep" && ev.e !== "running" && !this.save.asleep) this.setMood("swim");
     switch (ev.e) {
       case "running":
         if (this.macro) return;
@@ -347,26 +393,78 @@ export class Companion {
         this.say("Macro done. I stayed quiet.");
         return;
       case "catch":
-        return this.ate(ev.kind);
+        return this.caught(ev.kind, ev.points ?? 0);
     }
   }
 
-  private ate(kind: string) {
-    if (kind === "boot") return this.say("A boot. I'll pass.");
-    if (kind === "siakap" && this.pet === "siakap") return this.say(PET_LINES.siakap.siakap);
-    if (kind === "royal") {
-      if (this.pet === "siakap") return this.say("Tuanku! I'm not eating royalty.", false, 4000, true);
-      kind = "siakap";
+  /** A catch from the fishing game goes into the pantry, with coins for the shop. */
+  private caught(kind: string, pts: number) {
+    const coins = coinsFor(pts);
+    this.save.coins += coins;
+    this.save.fun = Math.min(100, this.save.fun + 3);
+    if (kind === "boot") this.say("A boot. I'll pass.");
+    else if (kind === "royal" && this.pet === "siakap") this.say("Tuanku! I'm not eating royalty.", false, 4000, true);
+    else if (kind === "ghost") this.say("Hiii! Don't put that in my bowl.", false, 3000, true);
+    else if (kind === "chest") this.say(`Treasure! ${coins} coins for the shop.`, false, 3000, true);
+    else if (kind === "siakap" && this.pet === "siakap") this.say(PET_LINES.siakap.siakap);
+    else {
+      const k = kind === "royal" ? "siakap" : kind;
+      this.save.pantry[k] = (this.save.pantry[k] ?? 0) + 1;
+      this.say(this.save.hunger < 50 ? "Ooh, food! Feed me from my card." : `Into the pantry. ${coins ? `+${coins} coins.` : ""}`);
     }
+    this.store();
+    this.refreshCard();
+  }
+
+  /** The Feed button: one fish from the pantry. */
+  private feedNow() {
+    if (this.save.hunger >= 95) return this.say("I'm full. Maybe later.", false, 2000, true);
+    const kind = eat(this.save);
+    if (!kind) return this.say("The pantry's empty. Go fishing?", false, 2500, true);
     const golden = kind === "golden";
     const r = feed(this.save, golden);
     this.store();
     this.setMood("eat", 1600);
     this.vy = -0.8;
-    const lines: Record<string, string> = { kembung: "Kembung! My favourite.", tilapia: "Tilapia again? Okay lah.", keli: "Keli. Crunchy." };
-    if (!golden) this.say(kind === "siakap" ? PET_LINES[this.pet].siakap : (lines[kind] ?? "Sedap."));
+    if (!golden) this.say(kind === "siakap" ? PET_LINES[this.pet].siakap : (FOOD_LINES[kind] ?? "Sedap."), false, 2500, true);
     if (r.grew) window.setTimeout(() => this.say(`I grew. ${cap(STAGE_NAMES[this.pet][stageOf(this.save.fish)])} now.`, false, 3000, true), 1800);
     this.unlocked(r.unlocked);
+    this.refreshCard();
+  }
+
+  private act(what: "play" | "clean" | "lights") {
+    if (what === "play" && this.save.asleep) return this.say("Zzz...", false, 1500, true);
+    if (what === "play" && this.save.energy < 10) return this.say("Too tired. Lights off first?", false, 2500, true);
+    care(this.save, what);
+    this.store();
+    if (what === "play") {
+      this.spinUntil = performance.now() + 900;
+      this.setMood("happy");
+      this.vy = -1.8;
+      this.say(pick(["Wheee!", "Again! Again!", "Best day."]), false, 1800, true);
+    } else if (what === "clean") {
+      this.scrub = performance.now() + 1200;
+      this.say("Sparkly!", false, 1800, true);
+    } else if (this.save.asleep) this.setMood("sleep", 0);
+    else ((this.mood = "swim"), this.say("Morning!", false, 1500, true));
+    this.kick();
+    this.refreshCard();
+  }
+
+  /** Needs drop with time; say so once when one gets low. Called every 15 s. */
+  private care() {
+    tick(this.save, Date.now());
+    if (dailyCoins(this.save)) this.refreshCard();
+    const n = neediest(this.save);
+    if (n && n !== this.lastNeed && this.on) this.say(NEED_LINES[n], false, 4000);
+    this.lastNeed = n;
+    this.el.classList.toggle("needs", !!n && this.on);
+    if (!this.restSaid && Date.now() - this.openedAt > 4 * 3_600_000 && this.on) {
+      this.restSaid = true;
+      this.say("Dah 4 jam. Stretch, drink some water?", false, 5000);
+    }
+    this.store();
+    this.refreshCard();
   }
 
   private unlocked(list: Unlock[]) {
@@ -412,7 +510,10 @@ export class Companion {
     try {
       const raw = localStorage.getItem(KEY);
       this.isNew = raw === null;
-      return parseSave(raw);
+      const s = parseSave(raw);
+      tick(s, Date.now(), true);
+      dailyCoins(s);
+      return s;
     } catch {
       return parseSave(null);
     }
@@ -455,6 +556,17 @@ export class Companion {
       cv,
       h("h3", {}, name, h("span", { class: "muted small", "data-k": "stage" })),
       h("div", { class: "muted small", "data-k": "mood" }),
+      h("div", { class: "kapi-needs" }, ...NEEDS.map((n) => h("div", { class: "kapi-need", title: NEED_NAMES[n] }, h("span", { class: "small" }, NEED_NAMES[n]), h("div", { class: "kapi-meter" }, h("i", { "data-n": n }))))),
+      h(
+        "div",
+        { class: "kapi-actions" },
+        h("button", { type: "button", "data-k": "feed", onclick: () => this.feedNow() }, "Feed"),
+        h("button", { type: "button", onclick: () => this.act("play") }, "Play"),
+        h("button", { type: "button", onclick: () => this.act("clean") }, "Clean"),
+        h("button", { type: "button", "data-k": "lights", onclick: () => this.act("lights") }, "Lights"),
+      ),
+      h("div", { class: "kapi-coins small" }, h("span", { "data-k": "coins" }), h("button", { type: "button", class: "link", "data-k": "shopbtn", onclick: () => ((this.shopOpen = !this.shopOpen), this.refreshCard()) }, "Shop")),
+      h("div", { class: "kapi-shop", "data-k": "shop" }),
       h("div", { class: "kapi-grow", title: "Growth" }, h("i", { "data-k": "bar" })),
       h("div", { class: "muted small", "data-k": "grow" }),
       h(
@@ -476,7 +588,7 @@ export class Companion {
     card.style[right ? "right" : "left"] = `${right ? innerWidth - r.left + 10 : r.right + 10}px`;
     this.card = card;
     this.refreshCard();
-    name.focus();
+    name.focus({ preventScroll: true });
     const away = (e: Event) => {
       if (!card.contains(e.target as Node) && !this.el.contains(e.target as Node)) this.closeCard();
     };
@@ -520,6 +632,40 @@ export class Companion {
     set("ssh", String(this.ssh));
     set("days", String(dayNumber() - s.since + 1));
     set("tip", "Tip: " + TIPS[this.tipIndex]);
+    for (const n of NEEDS) {
+      const bar = c.querySelector<HTMLElement>(`[data-n=${n}]`)!;
+      bar.style.width = `${s[n]}%`;
+      bar.classList.toggle("low", s[n] < 30);
+    }
+    const stock = Object.values(s.pantry).reduce((a, b) => a + b, 0);
+    set("feed", stock ? `Feed (${stock})` : "Feed");
+    set("lights", s.asleep ? "Lights on" : "Lights off");
+    set("coins", `${s.coins} coins`);
+    set("shopbtn", this.shopOpen ? "Close shop" : "Shop");
+    c.querySelector("[data-k=shop]")!.replaceChildren(
+      ...(this.shopOpen
+        ? SHOP.map((it) => {
+            const have = s.owned.includes(it.id);
+            return h(
+              "button",
+              {
+                type: "button",
+                class: `kapi-item${have ? " got" : ""}`,
+                disabled: have || s.coins < it.price,
+                onclick: () => {
+                  if (!buy(s, it.id)) return;
+                  this.store();
+                  this.say(`A ${it.name.toLowerCase()}! Terima kasih.`, false, 2500, true);
+                  this.setMood("happy");
+                  this.refreshCard();
+                },
+              },
+              h("span", {}, it.name),
+              h("span", { class: "muted" }, have ? "Owned" : `${it.price}`),
+            );
+          })
+        : []),
+    );
     const got = { coral: s.coral, router: s.router, rock: s.gold };
     c.querySelector("[data-k=decos]")!.replaceChildren(
       ...DECOS.map(([k, n, how]) => h("span", { class: `kapi-deco${got[k] ? " got" : ""}`, title: got[k] ? "In the bowl" : `Unlock: ${how}` }, got[k] ? n || PET_LINES[this.pet].gold : `? ${how}`)),
@@ -537,6 +683,29 @@ export class Companion {
   private shiftGuard() {
     const hr = new Date().getHours();
     return hr >= 3 && hr < 5;
+  }
+
+  /** Murky water or a dusty floor, the scrub after cleaning, and lights off. */
+  private overlay(g: CanvasRenderingContext2D, W: number, H: number, u: number, gy: number, now: number, still: boolean, bowl: boolean) {
+    const dirt = 1 - this.save.clean / 100;
+    if (bowl) {
+      g.fillStyle = `rgba(70,110,40,${dirt * 0.4})`;
+      g.fillRect(0, 0, W, H);
+      g.fillStyle = `rgba(90,140,60,${dirt})`;
+      for (let i = 0; i < Math.round(dirt * 10); i++) g.fillRect(((i * 37) % 100) / 100 * W, ((i * 53) % 80) / 100 * gy, u, u);
+    } else {
+      g.fillStyle = "#6b5236";
+      for (let i = 0; i < Math.round(dirt * 8); i++) g.fillRect(((i * 41) % 90 + 5) / 100 * W, gy - u, 1.5 * u, u);
+    }
+    const left = this.scrub - now;
+    if (left > 0 && !still) {
+      g.fillStyle = "rgba(230,245,255,.8)";
+      for (let i = 0; i < 18; i++) g.fillRect(((i * 29) % 100) / 100 * W + Math.sin(now / 80 + i) * u, gy - ((1200 - left) / 1200) * gy * (0.4 + ((i * 17) % 60) / 100), u, u);
+    }
+    if (this.save.asleep) {
+      g.fillStyle = "rgba(2,4,12,.55)";
+      g.fillRect(0, 0, W, H);
+    }
   }
 
   /** The thermos and the festival decorations, standing on the sand or floor (gy). */
@@ -559,6 +728,70 @@ export class Companion {
       g.fillStyle = flick ? "#ffd166" : "#ffb02e";
       g.fillRect(x, y - flick * u, u, (1 + flick) * u);
     };
+    const own = (id: string) => this.save.owned.includes(id as never);
+    const bowl = this.pet === "siakap";
+    if (this.tehDay === today) {
+      const x = ox + 18 * u;
+      g.fillStyle = "rgba(220,230,240,.5)";
+      g.fillRect(x, gy - 5 * u, 3 * u, 5 * u);
+      g.fillStyle = "#c8915a";
+      g.fillRect(x, gy - 4 * u, 3 * u, 4 * u);
+      g.fillStyle = "#f0e0c8";
+      g.fillRect(x, gy - 5 * u, 3 * u, u);
+    }
+    if (own("castle")) {
+      const x = ox + 22 * u;
+      g.fillStyle = "#d9c08a";
+      g.fillRect(x, gy - 4 * u, 7 * u, 4 * u);
+      g.fillRect(x, gy - 6 * u, 2 * u, 2 * u);
+      g.fillRect(x + 5 * u, gy - 6 * u, 2 * u, 2 * u);
+      g.fillRect(x + 2.5 * u, gy - 7 * u, 2 * u, 3 * u);
+      g.fillStyle = "#5a4630";
+      g.fillRect(x + 3 * u, gy - 2 * u, u, 2 * u);
+    }
+    if (own("lamp")) {
+      const x = ox + 30 * u;
+      g.fillStyle = "#444b55";
+      g.fillRect(x, gy - u, 3 * u, u);
+      g.fillRect(x + 0.5 * u, gy - 7 * u, 2 * u, u);
+      g.fillStyle = "#7a4fc9";
+      g.fillRect(x + 0.5 * u, gy - 6 * u, 2 * u, 5 * u);
+      g.fillStyle = "#ff7b72";
+      const b = still ? 0 : (Math.sin(now / 700) + 1) * 1.5;
+      g.fillRect(x + u, gy - (2 + b) * u, u, u);
+      g.fillRect(x + 0.5 * u, gy - (5 - b * 0.6) * u, u, u);
+    }
+    if (own("chest")) {
+      const x = ox + (bowl ? 3 : 7) * u;
+      const y = bowl ? gy - 3 * u : gy - 3 * u;
+      g.fillStyle = "#6b4423";
+      g.fillRect(x, y, 5 * u, 3 * u);
+      g.fillStyle = "#f5c542";
+      g.fillRect(x + 2 * u, y + u, u, u);
+      if (!still && Math.sin(now / 400) > 0.8) g.fillRect(x + 4 * u, y - u, u, u);
+    }
+    if (own("duck")) {
+      const x = bowl ? (W / 2 + Math.sin(now / 1500) * W * 0.3) : ox + 26 * u;
+      const y = bowl ? u + (still ? 0 : Math.sin(now / 500) * u * 0.4) : gy - 3 * u;
+      g.fillStyle = "#f5c542";
+      g.fillRect(x, y + u, 4 * u, 2 * u);
+      g.fillRect(x + 2.5 * u, y, 1.5 * u, 1.5 * u);
+      g.fillStyle = "#f08a24";
+      g.fillRect(x + 4 * u, y + 0.5 * u, u, 0.6 * u);
+    }
+    if (own("disco") && !this.save.asleep) {
+      const x = W / 2;
+      g.fillStyle = "#8b949e";
+      g.fillRect(x, 0, 0.5 * u, 2 * u);
+      g.fillStyle = "#c9d1d9";
+      g.fillRect(x - 1.25 * u, 2 * u, 3 * u, 3 * u);
+      if (!still)
+        ["#ff7b72", "#7ee787", "#79c0ff", "#d2a8ff"].forEach((c, i) => {
+          const a = now / 900 + i * 1.57;
+          g.fillStyle = c;
+          g.fillRect(x + Math.cos(a) * W * 0.35, gy * 0.55 + Math.sin(a * 1.3) * gy * 0.35, u, u);
+        });
+    }
     for (const f of this.fest.list) {
       const x = ox + 13 * u;
       if (f === "raya") {
@@ -622,6 +855,7 @@ export class Companion {
   }
 
   private frame(now: number, still: boolean) {
+    if (this.save.asleep && this.mood === "swim") this.mood = "sleep";
     const dt = Math.min(50, now - this.last) / 16.7;
     this.last = now;
     if (this.until && now > this.until) {
@@ -754,11 +988,12 @@ export class Companion {
     const wag = still || sleep ? 0 : Math.round(Math.sin(now / (this.mood === "watch" ? 520 : 160)));
     const tilt = TILT[this.mood] ?? 0;
     const spin = this.spinTransform(g, x + fw / 2, y + 5 * px, now);
-    paint(g, x, y, px, this.dir, { gold: s.gold, sleep, wag, tilt, lamp: night && !sleep && !this.royal, squint: this.mood === "careful", crown: this.royal });
+    paint(g, x, y, px, this.dir, { gold: s.gold, sleep, wag, tilt, lamp: night && !sleep && !this.royal && !s.asleep, squint: this.mood === "careful", crown: this.royal, songkok: s.owned.includes("songkok") });
     if (spin) g.restore();
     if (this.hide) rock(true);
     g.fillStyle = "rgba(200,225,255,.55)";
     for (const b of this.bubbles) g.fillRect(big ? (b.x / 48) * W : b.x, big ? (b.y / 52) * H : b.y, (b.r + 1) * u * 0.5, (b.r + 1) * u * 0.5);
+    this.overlay(g, W, H, big ? 2.6 : 1, H - 4 * u, now, still, true);
     if (sleep) {
       g.fillStyle = "rgba(216,222,233,.7)";
       g.font = `${big ? 18 : 8}px monospace`;
@@ -864,7 +1099,9 @@ export class Companion {
         g.fillRect(x + (sx + dx) * px, y + (ry + dy) * px, px, px);
       }
     });
+    if (s.owned.includes("songkok") && pose !== "curl") songkok(g, x + (this.dir === 1 ? 11 : SPRITE_W - 16) * px, y - 2 * px, px);
     if (spin) g.restore();
+    this.overlay(g, W, H, u, floorY, now, still, false);
     if (this.mood === "eat") {
       const ex = this.dir === 1 ? x + fw : x - 7 * u;
       g.fillStyle = "#5aa9e6";

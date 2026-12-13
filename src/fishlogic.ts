@@ -1,6 +1,6 @@
 // Fishing (Beta): the rules, kept free of the canvas so they can be unit-tested.
 
-export type FishKind = "siakap" | "golden" | "tilapia" | "keli" | "kembung" | "boot";
+export type FishKind = "siakap" | "golden" | "tilapia" | "keli" | "kembung" | "boot" | "giant" | "chest";
 
 export interface FishSpec {
   name: string;
@@ -25,6 +25,8 @@ export const FISH_SPECS: Record<FishKind, FishSpec> = {
   keli: { name: "Keli", kg: [0.5, 3], perKg: 25, strength: 0.5, depth: [0.75, 1], speed: 0.03, weight: 18 },
   kembung: { name: "Kembung", kg: [0.2, 0.6], perKg: 40, strength: 0.4, depth: [0.1, 0.55], speed: 0.12, weight: 18 },
   boot: { name: "Old boot", kg: [0.4, 0.9], perKg: 0, strength: 0.15, depth: [0.85, 1], speed: 0, weight: 4 },
+  giant: { name: "Siakap gergasi", kg: [18, 40], perKg: 40, strength: 0.85, depth: [0.75, 0.95], speed: 0.035, weight: 0.8 },
+  chest: { name: "Treasure chest", kg: [3, 6], perKg: 100, strength: 0.25, depth: [0.97, 1], speed: 0, weight: 1 },
 };
 
 export type Rng = () => number;
@@ -101,7 +103,7 @@ export function seeded(seed: number): Rng {
 }
 
 /** The collection book: one page per kind (plus the crowned siakap), kept on this PC. */
-export type BookKey = FishKind | "royal";
+export type BookKey = FishKind | "royal" | "ghost";
 export interface BookPage {
   n: number;
   bestKg: number;
@@ -127,3 +129,10 @@ export function record(book: Book, key: BookKey, kg: number, day: string): { isN
 export function streakBonus(streak: number): number {
   return Math.min(20, 9 + Math.max(1, streak)) / 10;
 }
+
+/** Moon phase, 0 = new moon, 0.5 = full moon. */
+export function moonPhase(d = new Date()): number {
+  const days = (d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86_400_000;
+  return (((days / 29.530588853) % 1) + 1) % 1;
+}
+export const isFullMoon = (d = new Date()) => Math.abs(moonPhase(d) - 0.5) < 0.035;

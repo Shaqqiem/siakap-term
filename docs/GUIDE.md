@@ -110,7 +110,7 @@ security keys and building from source. For what's new in each version, see the 
 - **Themes that reskin everything.** A theme colours the terminals, the whole app (light themes give a light app) and
   the app icon.
 - **Sound and fun.** A chime when long commands finish, soft interface sounds, a pixel-siakap screensaver and a
-  welcome splash, all optional. And **Fishing (Beta)**: a little pixel-art fishing game in its own tab.
+  welcome splash, all optional. And **Fishing (Beta)**: a pixel-art fishing game in its own tab. The sky follows your clock, it rains now and then, and the Fish book keeps every kind you've caught.
 - **Themes.** Nearly 40 colour themes (Catppuccin, Rosé Pine, Dracula, Nord, Gruvbox, Tokyo Night, Kanagawa,
   Everforest, Solarized and Siakap originals such as Laut Dalam, Teh Tarik and Batik). A theme editor with a live
   preview sets the terminal colours and the app's own colours (Save, or Save as a new theme to reuse), and themes
@@ -263,7 +263,7 @@ master password**.
 | Touchscreen | Swipe a terminal to scroll (flick to go faster; works in `less` and `vim` too), tap to type, pinch to zoom its text. In the Sessions and Macros lists, swipe to scroll and press and hold to drag |
 | Layout | *Settings → Appearance → Interface → Layout*: tabs at the top, bottom, left or right (on the sides they form a list with *+ New tab*; drag to reorder), and the side panel on the left or right |
 | Quick connect | Type `user@host` or `user@host:port` in the Sessions search and press Enter. Right-click the tab and choose *Save as session...* to keep it; each tab has an icon for its type (SSH, serial, PowerShell, Command Prompt, WSL, other terminals), and a bar under SSH terminals shows the server and its encryption |
-| Kapi, the companion | The pixel pet above Lock (a siakap, a cat or a dog) reacts to finished commands, connections and warnings, and grows when you catch fish. Click the bowl for its card (rename it there). It only learns that something happened, never what was on screen. Pick the pet, turn it off or make it quiet in *Settings → Appearance → Sound and effects* |
+| Kapi, the companion | The pixel pet above Lock (a siakap, a cat or a dog) reacts to finished commands, connections and warnings, and needs looking after: food, fun, energy and clean. Fish you catch go into its pantry and earn coins. Click the bowl for its card: Feed, Play, Clean, Lights off, the shop and its name. A dot on the bowl means something is low. Its needs drop slowly, more slowly while Siakap is closed, and never below 15 then. It only learns that something happened, never what was on screen. Pick the pet, turn it off or make it quiet in *Settings → Appearance → Sound and effects* |
 | Sounds and effects | *Settings → Appearance → Sound and effects*: a chime when a tab finishes a long command (adjustable threshold), soft interface sounds, volume, the pixel-siakap screensaver and the welcome splash |
 | Save settings | Changes show at once but are only kept when you click **Save** (or press `Ctrl+S`) at the bottom of the Settings menu. **Discard** puts back the settings as they were last saved. Closing Settings with unsaved changes asks whether to save them |
 | Change the font | *Settings → Appearance → Text and cursor* lists the fonts installed on your PC, fixed-width ones first, with line spacing and cursor shape and blinking. History length and the terminal bell are under *Settings → Terminal* |

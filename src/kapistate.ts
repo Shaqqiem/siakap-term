@@ -9,7 +9,35 @@ export interface KapiSave {
   coral: boolean;
   router: boolean;
   since: number; // day number (days since 1970, local) Kapi first appeared
+  // Care, 0..100 each: full, happy, rested, clean.
+  hunger: number;
+  fun: number;
+  energy: number;
+  clean: number;
+  /** When the needs were last brought up to date (ms). */
+  at: number;
+  /** Lights off: Kapi sleeps and gets its energy back. */
+  asleep: boolean;
+  coins: number;
+  /** Caught fish waiting to be eaten, by kind. */
+  pantry: Record<string, number>;
+  /** Things bought in the shop. */
+  owned: ShopItem[];
+  /** Last day the daily coins were given. */
+  paid: number;
 }
+
+export type ShopItem = "castle" | "lamp" | "duck" | "disco" | "chest" | "songkok";
+export const SHOP: { id: ShopItem; name: string; price: number }[] = [
+  { id: "duck", name: "Rubber duck", price: 20 },
+  { id: "castle", name: "Sand castle", price: 40 },
+  { id: "lamp", name: "Lava lamp", price: 60 },
+  { id: "songkok", name: "Songkok", price: 80 },
+  { id: "chest", name: "Treasure chest", price: 120 },
+  { id: "disco", name: "Disco ball", price: 200 },
+];
+export type Need = "hunger" | "fun" | "energy" | "clean";
+export const NEEDS: Need[] = ["hunger", "fun", "energy", "clean"];
 
 export const STAGES = [
   { px: 1, next: 3 },
@@ -24,7 +52,7 @@ export const isRoyal = (r = Math.random()) => r < ROYAL_ODDS;
 export const dayNumber = (d = new Date()) => Math.floor((d.getTime() - d.getTimezoneOffset() * 60_000) / 86_400_000);
 
 export function fresh(today = dayNumber()): KapiSave {
-  return { name: "Kapi", fish: 0, gold: false, coral: false, router: false, since: today };
+  return { name: "Kapi", fish: 0, gold: false, coral: false, router: false, since: today, hunger: 80, fun: 80, energy: 90, clean: 90, at: Date.now(), asleep: false, coins: 20, pantry: {}, owned: [], paid: today };
 }
 
 /** Only well-formed values survive; anything else falls back to a fresh Kapi. */
@@ -46,6 +74,20 @@ export function parseSave(raw: string | null, today = dayNumber()): KapiSave {
     coral: o.coral === true,
     router: o.router === true,
     since: Math.min(int(o.since, 1_000_000) ?? today, today),
+    hunger: int(o.hunger, 100) ?? f.hunger,
+    fun: int(o.fun, 100) ?? f.fun,
+    energy: int(o.energy, 100) ?? f.energy,
+    clean: int(o.clean, 100) ?? f.clean,
+    at: typeof o.at === "number" && Number.isFinite(o.at) ? Math.min(o.at, Date.now()) : f.at,
+    asleep: o.asleep === true,
+    coins: int(o.coins, 10_000_000) ?? f.coins,
+    pantry: Object.fromEntries(
+      Object.entries(o.pantry && typeof o.pantry === "object" ? (o.pantry as Record<string, unknown>) : {})
+        .filter(([k, n]) => /^[a-z]{1,12}$/.test(k) && int(n, 10_000) !== null && (n as number) > 0)
+        .map(([k, n]) => [k, n as number]),
+    ),
+    owned: Array.isArray(o.owned) ? SHOP.map((i) => i.id).filter((id) => (o.owned as unknown[]).includes(id)) : [],
+    paid: int(o.paid, 1_000_000) ?? today,
   };
 }
 
@@ -109,3 +151,63 @@ export function festivals(d = new Date()): Festival[] {
     }),
   ).map(([f]) => f);
 }
+
+// Points lost per hour (energy comes back while asleep). Hours away from the app
+// count at half speed and never take a need below 15: coming back is not a punishment.
+const DECAY: Record<Need, number> = { hunger: 5, fun: 4, energy: 3, clean: 2.5 };
+const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+
+/** Bring the needs up to `now`. `away` = the app wasn't open in between. */
+export function tick(s: KapiSave, now: number, away = false) {
+  const hrs = Math.max(0, (now - s.at) / 3_600_000) * (away ? 0.5 : 1);
+  if (hrs < 1 / 120) return; // less than 30 s: keep the remainder
+  for (const n of NEEDS) {
+    const d = n === "energy" && s.asleep ? -12 : DECAY[n];
+    const v = s[n] - d * hrs;
+    s[n] = clamp(away && d > 0 ? Math.max(Math.min(s[n], 15), v) : v);
+  }
+  if (s.asleep && s.energy >= 100) s.asleep = false;
+  s.at = now;
+}
+
+/** The lowest need, if it is low enough to show. */
+export function neediest(s: KapiSave): Need | null {
+  const n = NEEDS.reduce((a, b) => (s[b] < s[a] ? b : a));
+  return s[n] < 30 ? n : null;
+}
+
+/** Eat one fish from the pantry (the best one first). Returns its kind, or null if empty. */
+const TASTE = ["golden", "giant", "siakap", "kembung", "keli", "tilapia"];
+export function eat(s: KapiSave): string | null {
+  const kind = TASTE.find((k) => s.pantry[k]);
+  if (!kind) return null;
+  if (!--s.pantry[kind]) delete s.pantry[kind];
+  s.hunger = clamp(s.hunger + (kind === "golden" || kind === "giant" ? 45 : 25));
+  s.clean = clamp(s.clean - 4);
+  return kind;
+}
+
+export function care(s: KapiSave, what: "play" | "clean" | "lights") {
+  if (what === "play") ((s.fun = clamp(s.fun + 20)), (s.energy = clamp(s.energy - 6)), (s.hunger = clamp(s.hunger - 3)));
+  else if (what === "clean") s.clean = 100;
+  else s.asleep = !s.asleep;
+}
+
+export function buy(s: KapiSave, id: ShopItem): boolean {
+  const item = SHOP.find((i) => i.id === id);
+  if (!item || s.owned.includes(id) || s.coins < item.price) return false;
+  s.coins -= item.price;
+  s.owned.push(id);
+  return true;
+}
+
+/** Ten coins the first time Kapi is seen each day. */
+export function dailyCoins(s: KapiSave, today = dayNumber()): number {
+  if (s.paid >= today) return 0;
+  s.paid = today;
+  s.coins += 10;
+  return 10;
+}
+
+/** Coins for a catch: one per ten points, at least one for anything worth points. */
+export const coinsFor = (pts: number) => (pts > 0 ? Math.max(1, Math.round(pts / 10)) : 0);
