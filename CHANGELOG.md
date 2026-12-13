@@ -6,6 +6,12 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.8] - 2026-12-13
+
+### Security
+- Updated the P-521 key library to 0.14.1 (RUSTSEC-2026-0662: it could leak private keys used with its prehash
+  signing functions).
+
 ## [0.16.7] - 2026-12-13
 
 ### Added
