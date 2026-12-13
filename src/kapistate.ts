@@ -91,3 +91,21 @@ export function cleanRun(s: KapiSave, runs: number): Unlock[] {
   s.router = true;
   return ["router"];
 }
+
+export type Festival = "raya" | "cny" | "deepavali";
+// First days (Malaysia). shortcut: lunar dates listed only up to 2030 and may be a day off; add years before then.
+const FESTIVALS: [Festival, number, number, string[]][] = [
+  ["raya", -3, 30, ["2026-03-20", "2027-03-10", "2028-02-27", "2029-02-14", "2030-02-04"]],
+  ["cny", -3, 15, ["2026-02-17", "2027-02-06", "2028-01-26", "2029-02-13", "2030-02-03"]],
+  ["deepavali", -3, 7, ["2026-11-08", "2027-10-28", "2028-10-17", "2029-11-05", "2030-10-26"]],
+];
+/** Festivals whose weeks include this day (from a few days before). */
+export function festivals(d = new Date()): Festival[] {
+  const today = dayNumber(d);
+  return FESTIVALS.filter(([, before, after, days]) =>
+    days.some((s) => {
+      const off = today - Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8)) / 86_400_000;
+      return off >= before && off <= after;
+    }),
+  ).map(([f]) => f);
+}

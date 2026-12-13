@@ -1,7 +1,7 @@
 {
   "name": "siakap-terminal",
   "private": true,
-  "version": "0.16.6",
+  "version": "0.16.7",
   "type": "module",
   "license": "UNLICENSED",
   "scripts": {

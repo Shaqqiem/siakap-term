@@ -99,3 +99,31 @@ export function seeded(seed: number): Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** The collection book: one page per kind (plus the crowned siakap), kept on this PC. */
+export type BookKey = FishKind | "royal";
+export interface BookPage {
+  n: number;
+  bestKg: number;
+  /** Day of the first catch, YYYY-MM-DD. */
+  first: string;
+}
+export type Book = Partial<Record<BookKey, BookPage>>;
+
+/** Write a catch into the book. Says whether the kind is new or the weight a record. */
+export function record(book: Book, key: BookKey, kg: number, day: string): { isNew: boolean; isRecord: boolean } {
+  const p = book[key];
+  if (!p) {
+    book[key] = { n: 1, bestKg: kg, first: day };
+    return { isNew: true, isRecord: false };
+  }
+  p.n++;
+  const isRecord = kg > p.bestKg;
+  if (isRecord) p.bestKg = kg;
+  return { isNew: false, isRecord };
+}
+
+/** Points multiplier for a run of catches in a row: +10% per fish after the first, up to double. */
+export function streakBonus(streak: number): number {
+  return Math.min(20, 9 + Math.max(1, streak)) / 10;
+}

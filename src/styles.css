@@ -694,6 +694,12 @@ svg.icon.flip-up { transform: rotate(180deg); }
 .fish-canvas:focus-visible { border-color: var(--accent); }
 .fish-status { font-weight: 500; min-height: 1.4em; }
 .fish-log { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); min-height: 1.2em; }
+.fish-head-right { display: flex; align-items: center; gap: 12px; }
+.fish-book { display: flex; flex-direction: column; gap: 4px; min-width: min(420px, 80vw); }
+.fish-book-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; background: var(--bg3); }
+.fish-book-row.unknown { opacity: .7; }
+.fish-book-art { image-rendering: pixelated; flex: none; width: 60px; }
+.fish-book-name { font-weight: 500; }
 
 /* ---- collapsible lists in Settings */
 details.set-fold { border: 1px solid var(--line); border-radius: 10px; margin: 6px 0 10px; padding: 0 12px; }

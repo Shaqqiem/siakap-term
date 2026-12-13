@@ -4,11 +4,11 @@
 // strike when a fish bites ("!"), then hold to reel in: ease off when the
 // line gets tight or it snaps. Runs only while its tab is in front.
 import { kapi } from "./companion";
-import { FISH_SPECS, fightStep, pickKind, points, rollWeight, type Fight, type FishKind } from "./fishlogic";
+import { FISH_SPECS, fightStep, pickKind, points, record, rollWeight, streakBonus, type Book, type BookKey, type Fight, type FishKind } from "./fishlogic";
 import { FISH, GOLD, paintFish } from "./screensaver";
 import { isRoyal } from "./kapistate";
 import { play } from "./sound";
-import { h } from "./ui";
+import { h, modal } from "./ui";
 
 type State = "ready" | "charging" | "flying" | "waiting" | "bite" | "reeling" | "result";
 
@@ -40,21 +40,69 @@ const SCALE: Record<FishKind, number> = { siakap: 1, golden: 1.15, tilapia: 0.7,
 const BOOT = ["..BBBB....", "..BBBB....", "..BBBB....", "..BBBBBBB.", ".BBBBBBBBB", "SSSSSSSSSS"];
 
 const BEST_KEY = "siakap.fishing.best";
-function loadBest(): { score: number; kg: number; name: string } {
+const BOOK_KEY = "siakap.fishing.book";
+type Best = { score: number; kg: number; name: string; streak?: number };
+function load<T>(key: string, ok: (v: any) => boolean, empty: T): T {
   try {
-    const v = JSON.parse(localStorage.getItem(BEST_KEY) || "null");
-    if (v && typeof v.score === "number") return v;
+    const v = JSON.parse(localStorage.getItem(key) || "null");
+    if (v && ok(v)) return v;
   } catch {
     /* storage unavailable */
   }
-  return { score: 0, kg: 0, name: "" };
+  return empty;
 }
-function saveBest(b: { score: number; kg: number; name: string }) {
+function save(key: string, v: unknown) {
   try {
-    localStorage.setItem(BEST_KEY, JSON.stringify(b));
+    localStorage.setItem(key, JSON.stringify(v));
   } catch {
     /* storage unavailable */
   }
+}
+
+const SHADOW = { B: "#232c38", S: "#232c38", L: "#2b3542", F: "#232c38", T: "#232c38", E: "#2b3542", P: "#2b3542" };
+/** A small picture of a kind for the book; a dark shape until it has been caught. */
+function bookArt(kind: FishKind, caught: boolean, crown = false): HTMLCanvasElement {
+  const s = 3;
+  const cv = h("canvas", { class: "fish-book-art", "aria-hidden": "true" }) as HTMLCanvasElement;
+  cv.width = FISH[0].length * s + 4;
+  cv.height = (FISH.length + 3) * s;
+  const g = cv.getContext("2d")!;
+  if (kind === "boot") BOOT.forEach((row, ry) => [...row].forEach((c, rx) => c !== "." && ((g.fillStyle = !caught ? SHADOW.B : c === "B" ? "#4a3a2a" : "#2a2a2a"), g.fillRect(14 + rx * s, 6 + ry * s, s, s))));
+  else paintFish(g, 2, 3 * s, s, 1, null, 0, caught ? (PALETTES[kind] ?? undefined) : SHADOW, crown);
+  return cv;
+}
+
+function openBook(book: Book, best: Best) {
+  const keys: BookKey[] = [...(Object.keys(FISH_SPECS) as FishKind[]), ...(book.royal ? ["royal" as const] : [])];
+  const found = keys.filter((k) => k !== "royal" && book[k]).length;
+  void modal<void>(
+    "Fish book",
+    (close) => {
+      const ok = h("button", { class: "primary", onclick: () => close() }, "Close");
+      const rows = keys.map((k) => {
+        const p = book[k];
+        const kind: FishKind = k === "royal" ? "siakap" : k;
+        const name = k === "royal" ? "Royal siakap" : FISH_SPECS[k].name;
+        return h(
+          "div",
+          { class: `fish-book-row${p ? "" : " unknown"}` },
+          bookArt(kind, !!p, k === "royal"),
+          h("div", {}, h("div", { class: "fish-book-name" }, p ? name : "???"), h("div", { class: "muted small" }, p ? `Caught ${p.n} · biggest ${p.bestKg} kg · first on ${p.first}` : "Not caught yet")),
+        );
+      });
+      return {
+        body: h(
+          "div",
+          { class: "fish-book" },
+          h("p", { class: "muted small" }, `${found} of ${Object.keys(FISH_SPECS).length} found${best.streak ? ` · longest streak ${best.streak}` : ""}`),
+          ...rows,
+        ),
+        actions: [ok],
+        focus: ok,
+      };
+    },
+    { dismissValue: undefined },
+  );
 }
 
 export function buildFishing(accent: () => string): HTMLElement {
@@ -65,8 +113,10 @@ export function buildFishing(accent: () => string): HTMLElement {
   const g = canvas.getContext("2d")!;
   const rng = Math.random;
 
-  let best = loadBest();
+  let best = load<Best>(BEST_KEY, (v) => typeof v.score === "number", { score: 0, kg: 0, name: "" });
+  const book = load<Book>(BOOK_KEY, (v) => typeof v === "object", {});
   let score = 0;
+  let streak = 0;
   let state: State = "ready";
   let power = 0;
   let powerDir = 1;
@@ -88,7 +138,7 @@ export function buildFishing(accent: () => string): HTMLElement {
     if (status.textContent !== t) status.textContent = t;
   };
   const showScore = () => {
-    scoreEl.textContent = `Score ${score} · Best ${best.score}${best.kg ? ` · Biggest ${best.name} ${best.kg} kg` : ""}`;
+    scoreEl.textContent = `Score ${score}${streak > 1 ? ` · Streak ${streak} (×${streakBonus(streak)})` : ""} · Best ${best.score}${best.kg ? ` · Biggest ${best.name} ${best.kg} kg` : ""}`;
   };
   showScore();
 
@@ -176,13 +226,18 @@ export function buildFishing(accent: () => string): HTMLElement {
       if (!e.repeat) press();
     } else if (e.key === "ArrowUp" || e.key === "w") (e.preventDefault(), (hook.depth = Math.max(0, hook.depth - 0.08)));
     else if (e.key === "ArrowDown" || e.key === "s") (e.preventDefault(), (hook.depth = Math.min(1, hook.depth + 0.08)));
-    else if (e.key === "Escape" && state !== "ready") (e.preventDefault(), (state = "ready"), (hooked = null), resetHook());
+    else if (e.key === "Escape" && state !== "ready") {
+      e.preventDefault();
+      if (state === "reeling") setStatus(lose("Reeled in empty."));
+      ((state = "ready"), (hooked = null), (fight = null), resetHook());
+    }
   });
   canvas.addEventListener("keyup", (e) => {
     if (e.key === " " || e.key === "Enter") (e.preventDefault(), release());
   });
 
   function finish(text: string, kind: "ok" | "fail") {
+    if (kind === "fail") text = lose(text);
     state = "result";
     resultUntil = performance.now() + 700;
     play(kind === "ok" ? "chime" : "fail");
@@ -194,6 +249,14 @@ export function buildFishing(accent: () => string): HTMLElement {
     }
     hooked = null;
     fight = null;
+  }
+
+  /** A lost fish ends the streak. */
+  function lose(text: string): string {
+    const had = streak;
+    streak = 0;
+    showScore();
+    return had > 1 ? `${text} Streak of ${had} over.` : text;
   }
 
   // ---- update
@@ -277,7 +340,7 @@ export function buildFishing(accent: () => string): HTMLElement {
             hooked.calm = 4;
             hooked = null;
             state = "waiting";
-            setStatus("Too slow, it got away. Wait for the next one.");
+            setStatus(lose("Too slow, it got away. Wait for the next one."));
             break;
           }
         }
@@ -293,17 +356,23 @@ export function buildFishing(accent: () => string): HTMLElement {
           hooked.dir = -1;
           const spec = FISH_SPECS[hooked.kind];
           if (res === "caught") {
-            const pts = points(hooked.kind, hooked.kg) * (hooked.crown ? 10 : 1);
+            // A boot keeps the streak going but doesn't add to it.
+            if (hooked.kind !== "boot") streak++;
+            const pts = Math.round(points(hooked.kind, hooked.kg) * (hooked.crown ? 10 : 1) * streakBonus(streak));
             score += pts;
+            const page = record(book, hooked.crown ? "royal" : hooked.kind, hooked.kg, new Date().toLocaleDateString("en-CA"));
+            save(BOOK_KEY, book);
+            const extra = page.isNew ? " New in your fish book!" : page.isRecord ? " A new record for your book!" : "";
             const line = hooked.kind === "boot" ? `An old boot. No points, but well reeled.` : `${spec.name}, ${hooked.kg} kg: ${pts} points.`;
             log.prepend(h("div", {}, hooked.crown ? `♛ ${line}` : hooked.kind === "golden" ? `★ ${line}` : line));
             while (log.childElementCount > 6) log.lastElementChild?.remove();
             if (hooked.kind !== "boot" && hooked.kg > best.kg) best = { ...best, kg: hooked.kg, name: spec.name };
             if (score > best.score) best = { ...best, score };
-            saveBest(best);
+            if (streak > (best.streak ?? 0)) best = { ...best, streak };
+            save(BEST_KEY, best);
             showScore();
             kapi({ e: "catch", kind: hooked.crown ? "royal" : hooked.kind });
-            finish(hooked.crown ? `♛ A royal siakap! One in ten thousand. ${hooked.kg} kg, ${pts} points!` : hooked.kind === "golden" ? `★ A golden siakap! ${hooked.kg} kg, ${pts} points!` : `Caught: ${line}`, "ok");
+            finish((hooked.crown ? `♛ A royal siakap! One in ten thousand. ${hooked.kg} kg, ${pts} points!` : hooked.kind === "golden" ? `★ A golden siakap! ${hooked.kg} kg, ${pts} points!` : `Caught: ${line}`) + extra, "ok");
           } else if (res === "snapped") finish("Snap! The line was too tight.", "fail");
           else if (res === "escaped") finish("It took all your line and got away.", "fail");
           else setStatus(fight.tension > 0.75 ? "Too tight! Let go!" : holding ? "Reeling in... ease off when the line goes red." : "Hold to reel in.");
@@ -454,7 +523,7 @@ export function buildFishing(accent: () => string): HTMLElement {
       "div",
       { class: "fish-head" },
       h("h1", {}, "Fishing ", h("span", { class: "badge beta" }, "Beta")),
-      scoreEl,
+      h("div", { class: "fish-head-right" }, scoreEl, h("button", { type: "button", onclick: () => openBook(book, best) }, "Fish book")),
     ),
     h("p", { class: "muted small fish-help" }, "Hold to cast (longer = further) · move the hook with the mouse or ↑ ↓ · when you see ! click or press Space · hold to reel in, let go when the line turns red · Esc reels in."),
     canvas,

@@ -6,6 +6,14 @@ from this file.
 
 ## [Unreleased]
 
+## [0.16.7] - 2026-12-13
+
+### Added
+- Fishing: a fish book (Fish book button) with every kind you have caught, how many, the biggest and the day of the
+  first catch. Kinds you haven't caught yet are dark shapes.
+- Fishing: catch fish in a row for a streak. Each fish after the first adds 10% to the points, up to double; losing a
+  fish ends the streak. Your longest streak is kept.
+
 ## [0.16.6] - 2026-12-09
 
 ### Fixed

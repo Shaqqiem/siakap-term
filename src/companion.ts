@@ -5,7 +5,7 @@
 import { decorativeMotionAllowed } from "./motion";
 import { specialDay } from "./eggs";
 import { COLOURS, FISH, GOLD, paintCrown } from "./screensaver";
-import { cleanName, cleanRun, dayNumber, feed, growth, isRoyal, parseSave, STAGES, stageOf, type KapiSave, type Unlock } from "./kapistate";
+import { cleanName, cleanRun, dayNumber, feed, festivals, growth, isRoyal, parseSave, STAGES, stageOf, type Festival, type KapiSave, type Unlock } from "./kapistate";
 import { h, isModalOpen } from "./ui";
 import { CAT, CAT_COLOURS, DOG, DOG_COLOURS, type Pose } from "./pets";
 
@@ -167,6 +167,8 @@ export class Companion {
   private typed = "";
   private greetedDay = 0;
   private midnightDay = 0;
+  private thermosDay = 0;
+  private fest: { day: number; list: Festival[] } = { day: -1, list: [] };
 
   constructor() {
     this.save = this.load();
@@ -531,6 +533,69 @@ export class Companion {
     return hr < 5;
   }
 
+  /** Still up between 3 and 5 in the morning: Kapi puts a thermos out. */
+  private shiftGuard() {
+    const hr = new Date().getHours();
+    return hr >= 3 && hr < 5;
+  }
+
+  /** The thermos and the festival decorations, standing on the sand or floor (gy). */
+  private props(g: CanvasRenderingContext2D, W: number, u: number, gy: number, ox: number, now: number, still: boolean) {
+    const flick = still ? 0 : Math.floor(now / 160) % 2;
+    if (this.shiftGuard()) {
+      const tx = ox + 8 * u;
+      g.fillStyle = "#9aa5b1";
+      g.fillRect(tx, gy - 6 * u, 3 * u, 6 * u);
+      g.fillStyle = "#c9d2db";
+      g.fillRect(tx + 2 * u, gy - 5 * u, u, 4 * u);
+      g.fillStyle = "#c8645a";
+      g.fillRect(tx, gy - 7 * u, 3 * u, u);
+      g.fillStyle = "rgba(216,222,233,.5)";
+      if (!still) g.fillRect(tx + (1 + flick) * u, gy - (9 + flick) * u, u, u);
+    }
+    const today = dayNumber();
+    if (this.fest.day !== today) this.fest = { day: today, list: festivals() };
+    const flame = (x: number, y: number) => {
+      g.fillStyle = flick ? "#ffd166" : "#ffb02e";
+      g.fillRect(x, y - flick * u, u, (1 + flick) * u);
+    };
+    for (const f of this.fest.list) {
+      const x = ox + 13 * u;
+      if (f === "raya") {
+        // A ketupat, woven green and yellow, and a pelita beside it.
+        [1, 3, 5, 3, 1].forEach((w, row) => {
+          for (let i = 0; i < w; i++) {
+            g.fillStyle = (i + row) % 2 ? "#d9c35a" : "#7fb24a";
+            g.fillRect(x + (2 - (w - 1) / 2 + i) * u, gy - (6 - row) * u, u, u);
+          }
+        });
+        g.fillStyle = "#7fb24a";
+        g.fillRect(x + 2 * u, gy - 8 * u, u, 2 * u);
+        g.fillStyle = "#8a5a3c";
+        g.fillRect(x + 7 * u, gy - 4 * u, u, 4 * u);
+        flame(x + 7 * u, gy - 5 * u);
+      } else if (f === "deepavali") {
+        // A clay diya.
+        g.fillStyle = "#b5653a";
+        g.fillRect(x, gy - 2 * u, 5 * u, u);
+        g.fillRect(x + u, gy - u, 3 * u, u);
+        flame(x + 2 * u, gy - 3 * u);
+      } else {
+        // A red lantern hanging from the top.
+        const lx = Math.min(W - 8 * u, ox + 22 * u);
+        g.fillStyle = "#c9a46a";
+        g.fillRect(lx + 2 * u, 0, u, 3 * u);
+        g.fillStyle = "#d6453d";
+        g.fillRect(lx, 4 * u, 5 * u, 5 * u);
+        g.fillRect(lx + u, 3 * u, 3 * u, 7 * u);
+        g.fillStyle = "#f5c542";
+        g.fillRect(lx + u, 3 * u, 3 * u, u);
+        g.fillRect(lx + u, 9 * u, 3 * u, u);
+        g.fillRect(lx + 2 * u, 10 * u, u, 2 * u);
+      }
+    }
+  }
+
   /** Start the animation loop (or draw one still frame when motion is off). */
   private kick() {
     if (!this.on) return;
@@ -567,6 +632,9 @@ export class Companion {
     if (this.night() && !this.lampSaid && this.mood !== "sleep") {
       this.lampSaid = true;
       this.say(PET_LINES[this.pet].late);
+    } else if (this.shiftGuard() && this.thermosDay !== dayNumber() && this.mood !== "sleep") {
+      this.thermosDay = dayNumber();
+      this.say("Pukul 3 pagi dah. Jaga mata.", false, 4000);
     }
     const W = 48,
       H = 52;
@@ -658,6 +726,7 @@ export class Companion {
       g.fillStyle = "#5aa9e6";
       g.fillRect(rx + 3 * u, H - 6 * u, u, u);
     }
+    this.props(g, W, big ? 2.6 : 1, H - 4 * u, big ? 10 : 0, now, still);
     // The rock is always there (Kapi hides behind it); key-shaped once unlocked.
     const rockX = W - 9 * u;
     const rock = (front: boolean) => {
@@ -771,6 +840,7 @@ export class Companion {
       g.fillStyle = "#5aa9e6";
       g.fillRect(rx + 3 * u, by - 2 * u, u, u);
     }
+    this.props(g, W, u, floorY, big ? 10 : 1, now, still);
     const sprite = this.pet === "cat" ? CAT : DOG;
     const colours = { ...(this.pet === "cat" ? CAT_COLOURS : DOG_COLOURS), ...(s.gold ? GOLD_FUR : {}) };
     const fw = SPRITE_W * px;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FISH_SPECS, fightStep, pickKind, points, rollWeight, seeded, type Fight, type FishKind } from "./fishlogic.ts";
+import { FISH_SPECS, fightStep, pickKind, points, record, rollWeight, seeded, streakBonus, type Book, type Fight, type FishKind } from "./fishlogic.ts";
 
 test("every kind appears, golden siakap is rare, boots are rarer than fish", () => {
   const rng = seeded(1);
@@ -64,4 +64,19 @@ test("seeded random is repeatable and in [0, 1)", () => {
     assert.equal(x, b());
     assert.ok(x >= 0 && x < 1);
   }
+});
+
+test("the book counts catches, keeps the first day and spots records", () => {
+  const b: Book = {};
+  assert.deepEqual(record(b, "siakap", 3, "2026-12-13"), { isNew: true, isRecord: false });
+  assert.deepEqual(record(b, "siakap", 2, "2026-12-14"), { isNew: false, isRecord: false });
+  assert.deepEqual(record(b, "siakap", 5.5, "2026-12-15"), { isNew: false, isRecord: true });
+  assert.deepEqual(b.siakap, { n: 3, bestKg: 5.5, first: "2026-12-13" });
+});
+
+test("a streak adds 10% per fish after the first, capped at double", () => {
+  assert.equal(streakBonus(0), 1);
+  assert.equal(streakBonus(1), 1);
+  assert.equal(streakBonus(3), 1.2);
+  assert.equal(streakBonus(50), 2);
 });

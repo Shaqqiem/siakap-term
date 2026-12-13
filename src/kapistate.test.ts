@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanName, cleanRun, feed, fresh, growth, parseSave, stageOf } from "./kapistate.ts";
+import { cleanName, cleanRun, feed, festivals, fresh, growth, parseSave, stageOf } from "./kapistate.ts";
 
 test("Kapi grows: fry, juvenile at 3 fish, big at 8", () => {
   assert.deepEqual([0, 2, 3, 7, 8, 50].map(stageOf), [0, 0, 1, 1, 2, 2]);
@@ -37,4 +37,14 @@ test("the crowned siakap is exactly one in ten thousand", async () => {
   assert.equal(isRoyal(0.0000999), true);
   assert.equal(isRoyal(0.0001), false);
   assert.equal(isRoyal(0.5), false);
+});
+
+test("festival weeks: from three days before, for as long as each lasts", () => {
+  assert.deepEqual(festivals(new Date(2027, 2, 7)), ["raya"]); // 3 days before
+  assert.deepEqual(festivals(new Date(2027, 2, 6)), []);
+  assert.deepEqual(festivals(new Date(2027, 3, 9)), ["raya"]); // day 30
+  assert.deepEqual(festivals(new Date(2027, 1, 6)), ["cny"]);
+  assert.deepEqual(festivals(new Date(2026, 10, 15)), ["deepavali"]);
+  assert.deepEqual(festivals(new Date(2026, 10, 16)), []);
+  assert.deepEqual(festivals(new Date(2029, 1, 14)), ["raya", "cny"]);
 });
