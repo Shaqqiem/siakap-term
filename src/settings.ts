@@ -86,6 +86,8 @@ export class SettingsPanel {
   onPreviewScreensaver?: () => void;
   /** Set by main.ts: open the fishing game. */
   onPlayFishing?: () => void;
+  /** Set by main.ts: open Siakap Hunter. */
+  onPlayHunter?: () => void;
   /** Set by main.ts: delete all sessions or macros (asks first). */
   onDeleteAll?: (kind: "sessions" | "macros") => void;
   /** Set by main.ts: how many macros there are, and how many ask to be edited before running. */
@@ -942,6 +944,11 @@ export class SettingsPanel {
         "Fishing",
         "Cast, wait for a bite, and reel in siakap, tilapia, keli and kembung (and the odd boot). It's a beta: tell us what to improve.",
         h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-fishing", onclick: () => this.onPlayFishing?.() }, "Play")),
+      ),
+      this.row(
+        "Siakap Hunter",
+        "Dive with a harpoon gun: swim, aim and fire, dash past puffers and sharks, keep your oxygen up, and take on a boss every wave. It's a beta too.",
+        h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-hunter", onclick: () => this.onPlayHunter?.() }, "Play")),
       ),
       this.sub("Welcome splash"),
       this.toggle("splash", "Show a welcome splash when Siakap starts", "The logo and a greeting, or a short fishing animation, for two or three seconds. Click or press a key to skip it."),

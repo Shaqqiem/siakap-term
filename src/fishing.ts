@@ -8,6 +8,8 @@
 // lures (the same coins as Kapi's shop). Runs only while its tab is in front.
 import { addCoins, coins, kapi, spendCoins } from "./companion";
 import { haunt } from "./eggs";
+import { drawFish, shade } from "./fishart";
+const shadeOf = (c: string) => shade(c, -0.5);
 import {
   biteWait, comboBonus, FISH_SPECS, inZone, isFullMoon, LURES, moonPhase, pickBite, pickKind, points, record, reelStart, reelStep, RODS, rollWeight,
   streakBonus, topScores, type Book, type BookKey, type FishKind, type LureId, type Reel, type RodId,
@@ -23,176 +25,7 @@ const TOUR_SECS = 120;
 
 // ------------------------------------------------------------------ look of the fish
 
-interface Look { top: string; mid: string; belly: string; fin: string; eye: string; tall: number; spiny?: boolean; stripes?: "bars" | "waves"; whiskers?: boolean }
-const LOOKS: Record<FishKind | "ghost", Look> = {
-  siakap: { top: "#4f6476", mid: "#8fa3b5", belly: "#eef2f5", fin: "#5d7082", eye: "#f2b134", tall: 0.34, spiny: true },
-  golden: { top: "#c48a12", mid: "#f5c542", belly: "#fff4c2", fin: "#d9a21a", eye: "#7a4a00", tall: 0.34, spiny: true },
-  giant: { top: "#26323d", mid: "#4f6070", belly: "#c4ced6", fin: "#33414e", eye: "#e5484d", tall: 0.36, spiny: true },
-  tilapia: { top: "#466149", mid: "#7d9b7f", belly: "#e2eadb", fin: "#5f7c62", eye: "#e05a47", tall: 0.46, stripes: "bars" },
-  keli: { top: "#2b2725", mid: "#4b4440", belly: "#8b7f75", fin: "#3a3431", eye: "#d9c36a", tall: 0.22, whiskers: true },
-  kembung: { top: "#1f4470", mid: "#3d6fa3", belly: "#eef5fb", fin: "#3d6fa3", eye: "#f1c40f", tall: 0.27, stripes: "waves" },
-  ghost: { top: "#a9d8ea", mid: "#d8f1fb", belly: "#ffffff", fin: "#bfe3f0", eye: "#6fd3ff", tall: 0.34, spiny: true },
-  boot: { top: "#3a2c1e", mid: "#4a3a2a", belly: "#2a2a2a", fin: "#4a3a2a", eye: "#000000", tall: 0.5 },
-  chest: { top: "#5a3a1e", mid: "#8a5a2e", belly: "#5a3a1e", fin: "#f5c542", eye: "#f5c542", tall: 0.6 },
-};
-const BASE_LEN: Record<FishKind, number> = { siakap: 74, golden: 84, giant: 200, tilapia: 44, keli: 66, kembung: 38, boot: 40, chest: 46 };
-
-interface FishDraw { kind: FishKind; wag: number; ghost?: boolean; crown?: boolean; glint?: number }
-/** A fish (or boot, or chest) centred on x, y, `len` long, facing dir. */
-function drawFish(g: CanvasRenderingContext2D, x: number, y: number, len: number, dir: 1 | -1, f: FishDraw) {
-  g.save();
-  g.translate(x, y);
-  g.scale(dir, 1);
-  if (f.kind === "boot") {
-    g.fillStyle = "#4a3a2a";
-    g.beginPath();
-    g.roundRect(-len * 0.3, -len * 0.45, len * 0.32, len * 0.6, 4);
-    g.roundRect(-len * 0.3, 0, len * 0.75, len * 0.28, [2, 10, 4, 2]);
-    g.fill();
-    g.fillStyle = "#2a2a2a";
-    g.fillRect(-len * 0.32, len * 0.24, len * 0.8, len * 0.08);
-    g.restore();
-    return;
-  }
-  if (f.kind === "chest") {
-    g.fillStyle = "#6b4423";
-    g.beginPath();
-    g.roundRect(-len / 2, -len * 0.25, len, len * 0.5, 3);
-    g.fill();
-    g.fillStyle = "#8a5a2e";
-    g.beginPath();
-    g.ellipse(0, -len * 0.25, len / 2, len * 0.18, 0, Math.PI, 0);
-    g.fill();
-    g.fillStyle = "#f5c542";
-    g.fillRect(-len * 0.06, -len * 0.3, len * 0.12, len * 0.22);
-    g.fillRect(-len / 2, -len * 0.05, len, len * 0.05);
-    if ((f.glint ?? 0) > 0.7) {
-      g.fillStyle = "#fff8c0";
-      g.fillRect(len * 0.3, -len * 0.5, 3, 3);
-    }
-    g.restore();
-    return;
-  }
-  const L = f.ghost ? LOOKS.ghost : LOOKS[f.kind];
-  const hh = len * L.tall;
-  const nose = len / 2, tail = -len * 0.36;
-  if (f.ghost || f.kind === "golden") {
-    g.shadowColor = f.ghost ? "rgba(140,220,255,.9)" : "rgba(255,210,90,.8)";
-    g.shadowBlur = len * 0.25;
-  }
-  // Tail, swinging.
-  g.save();
-  g.translate(tail, 0);
-  g.rotate(f.wag * 0.35);
-  g.fillStyle = L.fin;
-  g.beginPath();
-  g.moveTo(len * 0.04, 0);
-  g.quadraticCurveTo(-len * 0.1, -hh * 0.2, -len * 0.18, -hh * 0.62);
-  g.quadraticCurveTo(-len * 0.12, 0, -len * 0.18, hh * 0.62);
-  g.quadraticCurveTo(-len * 0.1, hh * 0.2, len * 0.04, 0);
-  g.fill();
-  g.restore();
-  // Dorsal fin.
-  g.fillStyle = L.fin;
-  g.beginPath();
-  if (L.spiny) {
-    g.moveTo(len * 0.12, -hh * 0.42);
-    for (let i = 0; i <= 5; i++) g.lineTo(len * (0.1 - i * 0.07), -hh * (i % 2 ? 0.62 : 0.85) + i * 0.3);
-    g.lineTo(-len * 0.28, -hh * 0.3);
-  } else {
-    g.moveTo(len * 0.1, -hh * 0.42);
-    g.quadraticCurveTo(-len * 0.05, -hh * 0.85, -len * 0.26, -hh * 0.32);
-  }
-  g.fill();
-  // Body.
-  const body = new Path2D();
-  body.moveTo(nose, hh * 0.04);
-  body.bezierCurveTo(nose - len * 0.12, -hh * 0.62, -len * 0.1, -hh * 0.6, tail, -hh * 0.14);
-  body.lineTo(tail, hh * 0.14);
-  body.bezierCurveTo(-len * 0.1, hh * 0.58, nose - len * 0.14, hh * 0.56, nose, hh * 0.04);
-  const grd = g.createLinearGradient(0, -hh / 2, 0, hh / 2);
-  grd.addColorStop(0, L.top);
-  grd.addColorStop(0.45, L.mid);
-  grd.addColorStop(1, L.belly);
-  g.fillStyle = grd;
-  g.fill(body);
-  g.shadowBlur = 0;
-  g.save();
-  g.clip(body);
-  if (L.stripes === "bars") {
-    g.fillStyle = "rgba(20,40,25,.22)";
-    for (let i = 0; i < 5; i++) g.fillRect(len * (0.22 - i * 0.12), -hh, len * 0.045, hh * 2);
-  } else if (L.stripes === "waves") {
-    g.strokeStyle = "rgba(10,25,50,.55)";
-    g.lineWidth = Math.max(1, len * 0.025);
-    for (let i = 0; i < 3; i++) {
-      g.beginPath();
-      for (let k = 0; k <= 8; k++) g.lineTo(len * (0.3 - k * 0.08), -hh * (0.25 + i * 0.1) + Math.sin(k * 1.6 + i) * hh * 0.05);
-      g.stroke();
-    }
-  }
-  if (f.kind === "giant") {
-    g.strokeStyle = "rgba(220,230,240,.35)";
-    g.lineWidth = Math.max(1, len * 0.01);
-    g.beginPath();
-    g.moveTo(len * 0.05, -hh * 0.2);
-    g.lineTo(-len * 0.08, hh * 0.05);
-    g.moveTo(-len * 0.12, -hh * 0.25);
-    g.lineTo(-len * 0.2, -hh * 0.05);
-    g.stroke();
-  }
-  // A soft shine along the back.
-  g.fillStyle = "rgba(255,255,255,.12)";
-  g.beginPath();
-  g.ellipse(len * 0.05, -hh * 0.22, len * 0.3, hh * 0.08, 0, 0, Math.PI * 2);
-  g.fill();
-  g.restore();
-  // Gill line, pectoral fin, eye.
-  g.strokeStyle = "rgba(0,0,0,.18)";
-  g.lineWidth = Math.max(1, len * 0.015);
-  g.beginPath();
-  g.arc(nose - len * 0.2, 0, hh * 0.32, -1.1, 1.1);
-  g.stroke();
-  g.fillStyle = L.fin;
-  g.beginPath();
-  g.ellipse(nose - len * 0.3, hh * 0.16, len * 0.08, hh * 0.1, 0.5 + f.wag * 0.2, 0, Math.PI * 2);
-  g.fill();
-  const er = Math.max(1.5, hh * 0.13);
-  g.fillStyle = L.eye;
-  g.beginPath();
-  g.arc(nose - len * 0.12, -hh * 0.12, er, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = "#111";
-  g.beginPath();
-  g.arc(nose - len * 0.11, -hh * 0.12, er * 0.55, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = "#fff";
-  g.fillRect(nose - len * 0.1, -hh * 0.16, Math.max(1, er * 0.35), Math.max(1, er * 0.35));
-  if (L.whiskers) {
-    g.strokeStyle = "rgba(200,190,170,.7)";
-    g.lineWidth = 1;
-    g.beginPath();
-    for (const s of [-1, 1]) {
-      g.moveTo(nose - 2, hh * 0.05);
-      g.quadraticCurveTo(nose + len * 0.12, hh * 0.1 * s + hh * 0.2, nose + len * 0.2, hh * 0.35 * s + hh * 0.2);
-    }
-    g.stroke();
-  }
-  if (f.crown) {
-    g.fillStyle = "#f5c542";
-    const cx = nose - len * 0.2, cy = -hh * 0.62;
-    g.beginPath();
-    g.moveTo(cx - hh * 0.3, cy);
-    g.lineTo(cx - hh * 0.3, cy - hh * 0.35);
-    g.lineTo(cx - hh * 0.12, cy - hh * 0.15);
-    g.lineTo(cx, cy - hh * 0.42);
-    g.lineTo(cx + hh * 0.12, cy - hh * 0.15);
-    g.lineTo(cx + hh * 0.3, cy - hh * 0.35);
-    g.lineTo(cx + hh * 0.3, cy);
-    g.fill();
-  }
-  g.restore();
-}
+const BASE_LEN: Record<FishKind, number> = { siakap: 80, golden: 90, giant: 210, tilapia: 52, keli: 72, kembung: 46, boot: 42, chest: 50 };
 
 // ------------------------------------------------------------------ sky
 
@@ -200,9 +33,9 @@ function drawFish(g: CanvasRenderingContext2D, x: number, y: number, len: number
 const SKY: [number, string, string, string, string][] = [
   [0, "#070b18", "#18223c", "#0f3345", "#020a10"],
   [5, "#141a34", "#3a3458", "#153a4c", "#04121a"],
-  [6.5, "#35508a", "#f4a776", "#2a6a86", "#071c27"],
-  [8, "#3b82c9", "#b4dcf5", "#1f88a8", "#062633"],
-  [16.5, "#3b82c9", "#b4dcf5", "#1f88a8", "#062633"],
+  [6.5, "#35508a", "#f4a776", "#2e7f9c", "#0a2e40"],
+  [8, "#3b82c9", "#b4dcf5", "#2aa9c6", "#0a4a63"],
+  [16.5, "#3b82c9", "#b4dcf5", "#2aa9c6", "#0a4a63"],
   [18.5, "#38387a", "#f08458", "#2a5f7e", "#071c27"],
   [20, "#0e1430", "#243358", "#153e52", "#03111a"],
   [24, "#070b18", "#18223c", "#0f3345", "#020a10"],
@@ -967,6 +800,12 @@ export function buildFishing(accent: () => string): HTMLElement {
     for (let x = -20; x <= W + 20; x += 6) g.lineTo(x, S + wave(x));
     g.lineTo(W + 20, H + 20);
     g.fill();
+    // Foam along the top of the water.
+    g.strokeStyle = "rgba(255,255,255,.55)";
+    g.lineWidth = 2.5 * k;
+    g.beginPath();
+    for (let x = -20; x <= W + 20; x += 6) g.lineTo(x, S + wave(x));
+    g.stroke();
     // Light from above: rays by day, a moon path at night.
     g.save();
     g.globalCompositeOperation = "lighter";
@@ -1001,8 +840,8 @@ export function buildFishing(accent: () => string): HTMLElement {
     for (const m of motes) g.fillRect(m.x * W + Math.sin(clock + m.v * 9) * 6 * k, S + m.y * (H - S), 1.5 * k, 1.5 * k);
     // The seabed: dunes, rocks and swaying weed.
     const sand = g.createLinearGradient(0, floor() - 20 * k, 0, H);
-    sand.addColorStop(0, "#5c4d33");
-    sand.addColorStop(1, "#2c2416");
+    sand.addColorStop(0, "#c9a86b");
+    sand.addColorStop(1, "#6b5434");
     g.fillStyle = sand;
     g.beginPath();
     g.moveTo(-10, H + 10);
@@ -1016,14 +855,35 @@ export function buildFishing(accent: () => string): HTMLElement {
       g.fill();
     }
     g.lineCap = "round";
+    for (const [cx, col] of [[0.22, "#ff7a8a"], [0.47, "#ffb347"], [0.63, "#c77dff"], [0.86, "#ff7a8a"]] as const) {
+      const x0 = cx * W, y0 = floor() - 2 * k;
+      for (const [lw, c] of [[9, shadeOf(col)], [6, col]] as const) {
+        g.strokeStyle = c;
+        g.lineWidth = lw * k;
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.lineTo(x0, y0 - 30 * k);
+        g.moveTo(x0, y0 - 14 * k);
+        g.quadraticCurveTo(x0 - 14 * k, y0 - 16 * k, x0 - 16 * k, y0 - 34 * k);
+        g.moveTo(x0, y0 - 20 * k);
+        g.quadraticCurveTo(x0 + 14 * k, y0 - 22 * k, x0 + 14 * k, y0 - 42 * k);
+        g.stroke();
+      }
+    }
     for (let i = 0; i < 16; i++) {
       const bx = (((i * 97) % 100) / 100) * W, ht = (40 + ((i * 37) % 50)) * k;
-      g.strokeStyle = i % 3 ? "#2f6b3a" : "#3d8a4a";
-      g.lineWidth = 4 * k;
-      g.beginPath();
-      g.moveTo(bx, floor());
-      g.quadraticCurveTo(bx + Math.sin(clock + i) * 12 * k, floor() - ht / 2, bx + Math.sin(clock * 1.2 + i) * 18 * k, floor() - ht);
-      g.stroke();
+      const weed = () => {
+        g.beginPath();
+        g.moveTo(bx, floor());
+        g.quadraticCurveTo(bx + Math.sin(clock + i) * 12 * k, floor() - ht / 2, bx + Math.sin(clock * 1.2 + i) * 18 * k, floor() - ht);
+        g.stroke();
+      };
+      g.strokeStyle = "#173d22";
+      g.lineWidth = 8 * k;
+      weed();
+      g.strokeStyle = i % 3 ? "#3f9a4f" : "#5cbf5f";
+      g.lineWidth = 5 * k;
+      weed();
     }
     // Fish.
     for (const f of fish) {
