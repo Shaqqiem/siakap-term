@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FISH_SPECS, fightStep, isFullMoon, moonPhase, pickKind, points, record, rollWeight, seeded, streakBonus, type Book, type Fight, type FishKind } from "./fishlogic.ts";
+import { biteWait, comboBonus, FISH_SPECS, inZone, isFullMoon, LURES, moonPhase, pickBite, pickKind, points, record, reelStart, reelStep, RODS, rollWeight, seeded, streakBonus, topScores, type Book, type FishKind } from "./fishlogic.ts";
 
 test("every kind appears, golden siakap is rare, boots are rarer than fish", () => {
   const rng = seeded(1);
@@ -28,33 +28,67 @@ test("weights stay in range and points follow weight", () => {
   assert.ok(points("golden", 6) > points("siakap", 8) * 3);
 });
 
-const fight = (strength: number): Fight => ({ distance: 300, maxLine: 600, tension: 0, strength, surge: 0 });
+/** Plays the reel bar: hold while the zone's middle is below the fish. */
+function play(kind: FishKind, rod = RODS[0], seed = 3, skill = true) {
+  const r = reelStart(kind, rod);
+  const rng = seeded(seed);
+  let res = "fighting";
+  for (let t = 0; t < 120 && res === "fighting"; t += 1 / 60) res = reelStep(r, skill ? r.zone + r.size / 2 + r.zv * 0.35 < r.fish : false, 1 / 60, rng);
+  return res;
+}
 
-test("holding all the time snaps a strong fish; pumping lands it", () => {
-  // Never letting go: the line snaps before a strong fish arrives.
-  let f = fight(0.95);
-  let r = "fighting";
-  const rng = seeded(3);
-  for (let t = 0; t < 30 && r === "fighting"; t += 0.05) r = fightStep(f, true, 0.05, rng);
-  assert.equal(r, "snapped");
-  // Reel while the line is loose, ease off when it's tight: landed.
-  f = fight(0.95);
-  r = "fighting";
-  const rng2 = seeded(3);
-  for (let t = 0; t < 60 && r === "fighting"; t += 0.05) r = fightStep(f, f.tension < 0.6, 0.05, rng2);
-  assert.equal(r, "caught");
+test("reeling: a player who follows the fish lands it; doing nothing loses it", () => {
+  for (const k of ["tilapia", "siakap", "kembung", "keli"] as FishKind[]) {
+    assert.equal(play(k), "caught", k);
+    assert.equal(play(k, RODS[0], 3, false), "escaped", k);
+  }
 });
 
-test("a weak fish comes in even if you just hold; doing nothing lets it go", () => {
-  let f = fight(0.15);
-  let r = "fighting";
-  const rng = seeded(5);
-  for (let t = 0; t < 30 && r === "fighting"; t += 0.05) r = fightStep(f, true, 0.05, rng);
-  assert.equal(r, "caught");
-  f = fight(0.7);
-  r = "fighting";
-  for (let t = 0; t < 120 && r === "fighting"; t += 0.05) r = fightStep(f, false, 0.05, rng);
-  assert.equal(r, "escaped");
+test("better rods land hard fish more often", () => {
+  const wins = (rod: (typeof RODS)[number]) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((s) => play("giant", rod, s) === "caught").length;
+  assert.ok(wins(RODS[3]) >= wins(RODS[0]), `legend ${wins(RODS[3])} vs bamboo ${wins(RODS[0])}`);
+  assert.ok(wins(RODS[3]) >= 5, "the best rod lands a giant at least half the time");
+});
+
+test("the zone stays in the bar and the fish too", () => {
+  const r = reelStart("golden", RODS[1]);
+  const rng = seeded(9);
+  for (let i = 0; i < 3000; i++) {
+    reelStep(r, i % 200 < 120, 1 / 60, rng);
+    assert.ok(r.zone >= 0 && r.zone + r.size <= 1.0001 && r.fish >= 0 && r.fish <= 1);
+  }
+  r.fish = r.zone;
+  assert.ok(inZone(r));
+});
+
+test("lures change what bites and how soon", () => {
+  const count = (lure: (typeof LURES)[number], kind: FishKind) => {
+    const rng = seeded(4);
+    let n = 0;
+    for (let i = 0; i < 20000; i++) if (pickBite(rng, lure) === kind) n++;
+    return n;
+  };
+  assert.ok(count(LURES[2], "kembung") > count(LURES[0], "kembung") * 2, "spinner draws kembung");
+  assert.ok(count(LURES[3], "giant") > count(LURES[0], "giant") * 2, "glow lure draws giants");
+  const rng = seeded(2);
+  for (let i = 0; i < 1000; i++) {
+    const w = biteWait(rng, LURES[0], false, false);
+    assert.ok(w >= 1.5 && w <= 19.5, String(w));
+  }
+  const avg = (rain: boolean, rush: boolean) => {
+    const r = seeded(8);
+    let s = 0;
+    for (let i = 0; i < 1000; i++) s += biteWait(r, LURES[0], rain, rush);
+    return s / 1000;
+  };
+  assert.ok(avg(true, true) < avg(false, false) / 2);
+});
+
+test("tournament combo and score table", () => {
+  assert.equal(comboBonus(1), 1);
+  assert.equal(comboBonus(3), 1.5);
+  assert.equal(comboBonus(99), 3);
+  assert.deepEqual(topScores([50, 10, 300, 20, 5], 100), [300, 100, 50, 20, 10]);
 });
 
 test("seeded random is repeatable and in [0, 1)", () => {

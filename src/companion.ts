@@ -155,6 +155,13 @@ function paint(g: CanvasRenderingContext2D, x: number, y: number, px: number, di
   }
 }
 
+let wallet: Companion | null = null;
+/** Kapi's coins, shared with the fishing game's tackle shop. Works with Kapi switched off too. */
+export const coins = () => wallet?.purse(0) ?? 0;
+export const addCoins = (n: number) => void wallet?.purse(Math.max(0, Math.floor(n)));
+/** Spend coins; false (and nothing spent) when there aren't enough. */
+export const spendCoins = (n: number) => !!wallet && wallet.coinsLeft() >= n && (wallet.purse(-n), true);
+
 export class Companion {
   readonly el: HTMLButtonElement;
   private label = h("div", { class: "kapi-label", "aria-hidden": "true" }, "Kapi");
@@ -203,7 +210,19 @@ export class Companion {
   private thermosDay = 0;
   private fest: { day: number; list: Festival[] } = { day: -1, list: [] };
 
+  /** Change the coin count by `n` and return it. */
+  purse(n: number): number {
+    if (n) {
+      this.save.coins = Math.max(0, this.save.coins + n);
+      this.store();
+      this.refreshCard();
+    }
+    return this.save.coins;
+  }
+  coinsLeft = () => this.save.coins;
+
   constructor() {
+    wallet = this;
     this.save = this.load();
     if (this.isNew) this.store();
     this.el = h("button", { class: "kapi-bowl", "aria-haspopup": "dialog", title: "" }, this.canvas) as HTMLButtonElement;
@@ -403,8 +422,7 @@ export class Companion {
 
   /** A catch from the fishing game goes into the pantry, with coins for the shop. */
   private caught(kind: string, pts: number) {
-    const coins = coinsFor(pts);
-    this.save.coins += coins;
+    const coins = coinsFor(pts); // already added by the game (addCoins)
     this.save.fun = Math.min(100, this.save.fun + 3);
     if (kind === "boot") this.say("A boot. I'll pass.");
     else if (kind === "royal" && this.pet === "siakap") this.say("Tuanku! I'm not eating royalty.", false, 4000, true);
