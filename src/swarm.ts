@@ -2,10 +2,12 @@
 //
 // Steer the ship with WASD or the arrows (or hold the mouse), weapons
 // fire on their own, Space to dash. Each level up offers three modules; a boss
-// comes every so often. Data shards found in a run buy permanent upgrades.
+// comes every so often (four kinds, each enrages at half health). Data
+// shards found in a run buy permanent upgrades; medals pay Kapi coins.
+// Esc or P pauses.
 // Runs only while its tab is in front, and keys only while it has focus.
-import { decorativeMotionAllowed } from "./motion";
-import { play } from "./sound";
+import { award, isPauseKey, Juice, showMedals, type Medal } from "./gamekit";
+import { play, tone } from "./sound";
 import { h, modal } from "./ui";
 
 /** Three ships to fly, each with its own starting weapon. */
@@ -15,7 +17,7 @@ const SHIPS = [
   { id: "aegis", name: "Aegis bastion", color: "#ffc93c", hp: 145, speed: 210, start: "blades", about: "Heavy hull, starts with orbiting blades" },
 ] as const;
 const SHIP_KEY = "siakap.swarm.ship";
-const RARITY: Record<string, string> = { pulse: "Common", patch: "Common", regen: "Common", blades: "Uncommon", overclock: "Uncommon", helper: "Uncommon", mines: "Uncommon", lightning: "Rare", missiles: "Rare", laser: "Rare", nova: "Epic" };
+const RARITY: Record<string, string> = { pulse: "Common", patch: "Common", regen: "Common", blades: "Uncommon", overclock: "Uncommon", helper: "Uncommon", mines: "Uncommon", cryo: "Uncommon", lightning: "Rare", missiles: "Rare", laser: "Rare", nova: "Epic", singularity: "Epic" };
 
 const MODULES = [
   { id: "pulse", name: "Plasma pulse", about: "One more shot, and faster" },
@@ -29,6 +31,8 @@ const MODULES = [
   { id: "mines", name: "Proximity mines", about: "Drops mines that blow up the swarm" },
   { id: "helper", name: "Wing drones", about: "A little drone flies with you and shoots" },
   { id: "regen", name: "Self-repair", about: "Heal 1.5 HP a second per level" },
+  { id: "cryo", name: "Cryo field", about: "Enemies near you slow down and take chill damage" },
+  { id: "singularity", name: "Singularity", about: "Opens a black hole that pulls the swarm in and crushes it" },
 ] as const;
 type ModId = (typeof MODULES)[number]["id"];
 const META = [
@@ -44,16 +48,30 @@ const META = [
 type MetaId = (typeof META)[number]["id"];
 type Meta = Record<MetaId | "shards", number>;
 const META_KEY = "siakap.swarm.meta";
+const BEST_KEY = "siakap.swarm.best";
+const MEDALS: Medal[] = [
+  { id: "boss", name: "Patch Tuesday", about: "Destroy any boss", coins: 10 },
+  { id: "queen", name: "Regime change", about: "Destroy the Swarm Queen", coins: 15 },
+  { id: "warden", name: "Firewall breached", about: "Destroy the Firewall Warden", coins: 15 },
+  { id: "overmind", name: "Mind over matter", about: "Destroy the Overmind", coins: 30 },
+  { id: "t5", name: "Uptime", about: "Survive five minutes", coins: 15 },
+  { id: "t10", name: "Five nines", about: "Survive ten minutes", coins: 30 },
+  { id: "lv20", name: "Fully patched", about: "Reach level 20 in one run", coins: 20 },
+  { id: "k500", name: "Garbage collector", about: "Destroy 500 enemies in one run", coins: 20 },
+  { id: "streak", name: "Overflow", about: "A 100 kill streak", coins: 20 },
+  { id: "elite", name: "Root access", about: "Destroy a gold elite", coins: 10 },
+];
 
-type EType = "drone" | "charger" | "sniper" | "tank" | "splitter" | "bomber";
-interface Enemy { type: EType; x: number; y: number; r: number; hp: number; max: number; spd: number; dmg: number; color: string; xp: number; flash: number; shootCd: number }
+type EType = "drone" | "charger" | "sniper" | "tank" | "splitter" | "bomber" | "phantom";
+interface Enemy { type: EType; x: number; y: number; r: number; hp: number; max: number; spd: number; dmg: number; color: string; xp: number; flash: number; shootCd: number; elite?: boolean }
 interface Bullet { x: number; y: number; vx: number; vy: number; dmg: number; life: number; homing: boolean; color: string }
-type BossKind = "titan" | "queen" | "warden";
-interface Boss { kind: BossKind; name: string; x: number; y: number; r: number; hp: number; max: number; spd: number; flash: number; shootCd: number; cdB: number; charge: number; vx: number; vy: number }
+type BossKind = "titan" | "queen" | "warden" | "overmind";
+interface Boss { kind: BossKind; name: string; x: number; y: number; r: number; hp: number; max: number; spd: number; flash: number; shootCd: number; cdB: number; charge: number; vx: number; vy: number; enraged: boolean }
 const BOSSES: Record<BossKind, { name: string; color: string; hp: number }> = {
   titan: { name: "Kernel Titan", color: "#c0123c", hp: 1 },
   queen: { name: "Swarm Queen", color: "#8a3cff", hp: 0.9 },
   warden: { name: "Firewall Warden", color: "#ff7a1a", hp: 1.1 },
+  overmind: { name: "The Overmind", color: "#14d8a0", hp: 1.35 },
 };
 
 function loadMeta(): Meta {
@@ -78,6 +96,17 @@ export function buildSwarm(): HTMLElement {
   const statsEl = h("span", { class: "mono" });
   const rnd = Math.random;
   const meta = loadMeta();
+  const juice = new Juice();
+  const medal = (id: string) => award("swarm", MEDALS, id);
+  const best = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(BEST_KEY) || "{}");
+      return { time: Math.max(0, Math.floor(Number(v.time) || 0)), wave: Math.max(0, Math.floor(Number(v.wave) || 0)) };
+    } catch {
+      return { time: 0, wave: 0 };
+    }
+  })();
+  const nebulae = Array.from({ length: 4 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: 180 + Math.random() * 220, c: ["#3a1a6e", "#0f4a6e", "#5a1040", "#0f5a4a"][i], s: 4 + Math.random() * 6 }));
   let shipId = (() => {
     try {
       return localStorage.getItem(SHIP_KEY) ?? "viper";
@@ -105,7 +134,8 @@ export function buildSwarm(): HTMLElement {
       p: { x: W / 2, y: H / 2, r: 13, hp: maxHp, maxHp, speed: ship().speed as number, dashCd: 0, dashTimer: 0, invuln: 0, vx: 0, vy: 0, angle: -Math.PI / 2 },
       streak: 0, streakTimer: 0,
       stars: Array.from({ length: 70 }, () => ({ x: rnd() * W, y: rnd() * H, r: 0.6 + rnd() * 1.6, s: 10 + rnd() * 25, a: 0.2 + rnd() * 0.6 })),
-      wep: { pulseLv: 0, pulseCd: 0, bladesLv: 0, lightLv: 0, lightCd: 0, missileLv: 0, missileCd: 0, novaLv: 0, novaCd: 0, laserLv: 0, laserCd: 0, mineLv: 0, mineCd: 0, helperLv: 0, helperCd: 0, regenLv: 0, dmgMult: 1 + meta.might * 0.12 },
+      wep: { pulseLv: 0, pulseCd: 0, bladesLv: 0, lightLv: 0, lightCd: 0, missileLv: 0, missileCd: 0, novaLv: 0, novaCd: 0, laserLv: 0, laserCd: 0, mineLv: 0, mineCd: 0, helperLv: 0, helperCd: 0, regenLv: 0, cryoLv: 0, singLv: 0, singCd: 3, dmgMult: 1 + meta.might * 0.12 },
+      holes: [] as { x: number; y: number; life: number; r: number }[],
       mines: [] as { x: number; y: number; arm: number; life: number }[],
       beams: [] as { x1: number; y1: number; x2: number; y2: number; w: number; life: number }[],
       revived: false, bosses: 0,
@@ -116,7 +146,7 @@ export function buildSwarm(): HTMLElement {
       parts: [] as { x: number; y: number; vx: number; vy: number; r: number; life: number; color: string }[],
       texts: [] as { x: number; y: number; text: string; color: string; life: number }[],
       trails: [] as { x: number; y: number; life: number }[],
-      boss: null as Boss | null, nextBossAt: 45, spawnCd: 0.4, shake: 0,
+      boss: null as Boss | null, nextBossAt: 45, spawnCd: 0.4,
     };
   };
   let st = fresh();
@@ -129,9 +159,7 @@ export function buildSwarm(): HTMLElement {
     }
   };
   const float = (x: number, y: number, text: string, color = "#ffffff") => st.texts.push({ x, y, text, color, life: 0.85 });
-  const jolt = (n: number) => {
-    if (decorativeMotionAllowed()) st.shake = Math.max(st.shake, n);
-  };
+  const jolt = (n: number) => juice.kick(n);
   const hit = (e: Enemy, dmg: number) => {
     e.hp -= dmg;
     e.flash = 0.09;
@@ -176,6 +204,7 @@ export function buildSwarm(): HTMLElement {
     if (w >= 3 && roll >= 0.24 && roll < 0.4) type = "sniper";
     if (w >= 3 && roll >= 0.4 && roll < 0.52) type = "splitter";
     if (w >= 4 && roll >= 0.52 && roll < 0.62) type = "bomber";
+    if (w >= 5 && roll >= 0.62 && roll < 0.7) type = "phantom";
     if (w >= 2 && roll >= 0.85) type = "tank";
     const c = {
       drone: { r: 11, hp: 22 + w * 7, spd: 95 + w * 6, dmg: 12, color: "#ff5a6e", xp: 10 },
@@ -184,8 +213,11 @@ export function buildSwarm(): HTMLElement {
       tank: { r: 20, hp: 95 + w * 24, spd: 58, dmg: 22, color: "#e0284e", xp: 35 },
       splitter: { r: 15, hp: 40 + w * 10, spd: 85, dmg: 14, color: "#3ee0a0", xp: 20 },
       bomber: { r: 12, hp: 30 + w * 8, spd: 145, dmg: 0, color: "#ffc93c", xp: 20 },
+      phantom: { r: 12, hp: 34 + w * 9, spd: 110, dmg: 16, color: "#9ad8ff", xp: 22 },
     }[type];
-    st.enemies.push({ type, x, y, ...c, max: c.hp, flash: 0, shootCd: 1.8 });
+    const elite = w >= 3 && rnd() < 0.04;
+    const hp = c.hp * (elite ? 4 : 1);
+    st.enemies.push({ type, x, y, ...c, r: c.r * (elite ? 1.4 : 1), hp, max: hp, xp: c.xp * (elite ? 5 : 1), flash: 0, shootCd: type === "phantom" ? 3 : 1.8, elite });
   }
   /** A small drone: split from a splitter or called by a boss. */
   function minion(x: number, y: number) {
@@ -194,11 +226,12 @@ export function buildSwarm(): HTMLElement {
   }
 
   function spawnBoss() {
-    const kind = (["titan", "queen", "warden"] as const)[st.bosses++ % 3];
+    const kind = (["titan", "queen", "warden", "overmind"] as const)[st.bosses++ % 4];
     const b = BOSSES[kind];
     const hp = Math.round((650 + st.wave * 420) * b.hp);
-    st.boss = { kind, name: `${b.name} Mk.${st.wave}`, x: W * 0.5, y: -50, r: kind === "queen" ? 42 : 38, hp, max: hp, spd: kind === "warden" ? 55 : 68, flash: 0, shootCd: 1.5, cdB: 2.5, charge: 0, vx: 0, vy: 0 };
-    play("open");
+    st.boss = { kind, name: `${b.name} Mk.${st.wave}`, x: W * 0.5, y: -50, r: kind === "queen" ? 42 : kind === "overmind" ? 46 : 38, hp, max: hp, spd: kind === "warden" ? 55 : kind === "overmind" ? 40 : 68, flash: 0, shootCd: 1.5, cdB: 2.5, charge: 0, vx: 0, vy: 0, enraged: false };
+    tone(110, 55, 0.9, "sawtooth", 0.1);
+    jolt(8);
     float(W / 2, H * 0.25, `${b.name.toUpperCase()} DETECTED`, "#ff7b8a");
   }
   function apply(id: ModId) {
@@ -212,6 +245,8 @@ export function buildSwarm(): HTMLElement {
     else if (id === "mines") w.mineLv++;
     else if (id === "helper") w.helperLv++;
     else if (id === "regen") w.regenLv++;
+    else if (id === "cryo") w.cryoLv++;
+    else if (id === "singularity") w.singLv++;
     else if (id === "overclock") ((p.speed *= 1.18), (w.dmgMult += 0.15));
     else ((p.maxHp += 15), (p.hp = Math.min(p.maxHp, p.hp + 45)));
   }
@@ -219,7 +254,7 @@ export function buildSwarm(): HTMLElement {
   function dash() {
     const p = st.p;
     if (!started || paused || over || p.dashCd > 0) return;
-    play("toggle");
+    tone(280, 760, 0.12, "sine", 0.1);
     p.dashTimer = 0.16;
     p.invuln = 0.25;
     p.dashCd = Math.max(0.5, 1.35 * (1 - meta.haste * 0.15));
@@ -236,7 +271,8 @@ export function buildSwarm(): HTMLElement {
     p.hp = Math.max(0, p.hp - Math.max(1, dmg - meta.armor * 2));
     p.invuln = 0.45;
     jolt(10);
-    play("fail");
+    juice.blink(0.2, "#e5484d");
+    tone(220, 80, 0.25, "sawtooth", 0.1);
     burst(p.x, p.y, "#ff7b8a", 14, 150);
     if (p.hp <= 0 && meta.revive && !st.revived) {
       st.revived = true;
@@ -254,6 +290,14 @@ export function buildSwarm(): HTMLElement {
     mouse.down = false;
     meta.shards += st.runShards;
     saveMeta();
+    const newBest = st.time > best.time;
+    if (newBest) best.time = Math.floor(st.time);
+    best.wave = Math.max(best.wave, st.wave);
+    try {
+      localStorage.setItem(BEST_KEY, JSON.stringify(best));
+    } catch {
+      /* storage unavailable */
+    }
     hud();
     const r = { kills: st.kills, wave: st.wave, shards: st.runShards };
     void modal<"again" | "shop">(
@@ -267,6 +311,7 @@ export function buildSwarm(): HTMLElement {
             h("div", {}, h("div", { class: "muted small" }, "Kills"), h("strong", { class: "mono" }, String(r.kills))),
             h("div", {}, h("div", { class: "muted small" }, "Wave"), h("strong", { class: "mono" }, String(r.wave))),
             h("div", {}, h("div", { class: "muted small" }, "Shards"), h("strong", { class: "mono" }, `+${r.shards}`)),
+            h("p", { class: "muted small" }, newBest ? "New longest run!" : `Longest run ${Math.floor(best.time / 60)}:${String(best.time % 60).padStart(2, "0")} · furthest wave ${best.wave}`),
           ),
           actions: [h("button", { onclick: () => close("shop") }, "Core shop"), again],
           focus: again,
@@ -283,7 +328,8 @@ export function buildSwarm(): HTMLElement {
   function draft() {
     paused = true;
     mouse.down = false;
-    play("chime");
+    [523, 784, 1046].forEach((f, i) => tone(f, f, 0.14, "triangle", 0.09, i * 0.06));
+    if (st.lv >= 20) medal("lv20");
     const picks = [...MODULES].sort(() => rnd() - 0.5).slice(0, 3);
     void modal<ModId>(
       `Level ${st.lv}: choose a module`,
@@ -394,7 +440,8 @@ export function buildSwarm(): HTMLElement {
     st.time += dt;
     if (st.streak && (st.streakTimer -= dt) <= 0) st.streak = 0;
     st.wave = 1 + Math.floor(st.time / 25);
-    st.shake = Math.max(0, st.shake - dt * 28);
+    if (st.time >= 300) medal("t5");
+    if (st.time >= 600) medal("t10");
     const p = st.p, w = st.wep;
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.invuln -= dt;
@@ -478,6 +525,22 @@ export function buildSwarm(): HTMLElement {
     }
 
     if (w.regenLv) p.hp = Math.min(p.maxHp, p.hp + w.regenLv * 1.5 * dt);
+    // Singularity: a black hole on the thickest part of the swarm.
+    if (w.singLv && (w.singCd -= dt) <= 0 && st.enemies.length) {
+      w.singCd = Math.max(4, 8 - w.singLv);
+      const e = st.enemies[Math.floor(rnd() * st.enemies.length)];
+      st.holes.push({ x: e.x, y: e.y, life: 2.2 + w.singLv * 0.3, r: 90 + w.singLv * 20 });
+      tone(90, 40, 0.8, "sine", 0.12);
+    }
+    for (const hl of st.holes) {
+      hl.life -= dt;
+      for (const e of st.enemies) {
+        const dx = hl.x - e.x, dy = hl.y - e.y, d = Math.hypot(dx, dy) || 1;
+        if (d < hl.r) ((e.x += (dx / d) * 160 * dt), (e.y += (dy / d) * 160 * dt), (e.hp -= 40 * w.dmgMult * dt), (e.flash = 0.03));
+      }
+      if (st.boss && Math.hypot(hl.x - st.boss.x, hl.y - st.boss.y) < hl.r) st.boss.hp -= 40 * w.dmgMult * dt;
+    }
+    st.holes = st.holes.filter((hl) => hl.life > 0);
     const nearest = () => {
       let best: { x: number; y: number } | null = st.boss, near = best ? Math.hypot(best.x - p.x, best.y - p.y) : 1e9;
       for (const e of st.enemies) {
@@ -545,6 +608,7 @@ export function buildSwarm(): HTMLElement {
       if (!gone && st.boss && Math.hypot(b.x - st.boss.x, b.y - st.boss.y) < st.boss.r + 6) {
         st.boss.hp -= b.dmg;
         st.boss.flash = 0.08;
+        if (rnd() < 0.3) tone(260, 180, 0.04, "square", 0.03);
         gone = true;
         burst(b.x, b.y, b.color, 5, 80);
       }
@@ -562,12 +626,17 @@ export function buildSwarm(): HTMLElement {
     for (let i = st.enemies.length - 1; i >= 0; i--) {
       const e = st.enemies[i];
       if (e.hp <= 0) {
-        play("click");
         st.kills++;
         st.streakTimer = 2.6;
-        if (++st.streak % 15 === 0) float(W / 2, 70, `${st.streak} KILL STREAK`, "#ff9ad5");
-        burst(e.x, e.y, e.color, 10, 120);
+        tone(420 + Math.min(st.streak, 40) * 18, 260 + Math.min(st.streak, 40) * 12, 0.05, "square", 0.035);
+        if (++st.streak % 15 === 0) (float(W / 2, 70, `${st.streak} KILL STREAK`, "#ff9ad5"), tone(660, 1320, 0.2, "triangle", 0.08));
+        if (st.streak >= 100) medal("streak");
+        if (st.kills >= 500) medal("k500");
+        burst(e.x, e.y, e.color, e.elite ? 30 : 10, e.elite ? 200 : 120);
+        if (e.elite || e.type === "tank") (st.novas.push({ x: e.x, y: e.y, r: 4, maxR: e.elite ? 90 : 50, life: 0.25 }), jolt(e.elite ? 8 : 4));
+        if (e.elite) (medal("elite"), juice.freeze(0.06), tone(880, 1760, 0.25, "triangle", 0.1));
         st.gems.push({ x: e.x, y: e.y, val: e.xp, shard: rnd() < 0.22 + meta.luck * 0.08 });
+        if (e.elite) for (let k = 0; k < 4; k++) st.gems.push({ x: e.x + (rnd() - 0.5) * 30, y: e.y + (rnd() - 0.5) * 30, val: 5, shard: true });
         if (st.gems.length > 150) st.gems.shift(); // shortcut: oldest uncollected gem is lost; fine unless players farm idle
         st.enemies.splice(i, 1);
         if (e.type === "splitter") (minion(e.x - 10, e.y), minion(e.x + 10, e.y));
@@ -575,9 +644,20 @@ export function buildSwarm(): HTMLElement {
       }
       e.flash -= dt;
       const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 1;
+      const chill = w.cryoLv && d < 110 + w.cryoLv * 20 ? Math.max(0.35, 0.6 - w.cryoLv * 0.05) : 1;
+      if (chill < 1) ((e.hp -= 6 * w.cryoLv * w.dmgMult * dt), rnd() < dt * 3 && st.parts.push({ x: e.x, y: e.y, vx: 0, vy: -20, r: 1.5, life: 0.4, color: "#bfe8ff" }));
+      if (e.type === "phantom" && (e.shootCd -= dt) <= 0) {
+        // Blinks out and back in somewhere near you.
+        e.shootCd = 3.2;
+        burst(e.x, e.y, e.color, 8, 90);
+        const a = rnd() * Math.PI * 2;
+        e.x = p.x + Math.cos(a) * 150;
+        e.y = p.y + Math.sin(a) * 150;
+        burst(e.x, e.y, e.color, 8, 90);
+      }
       if (e.type === "sniper" && d < 240) {
         if ((e.shootCd -= dt) <= 0) ((e.shootCd = 2.2), st.eBullets.push({ x: e.x, y: e.y, vx: (dx / d) * 230, vy: (dy / d) * 230, dmg: 14, life: 2.5 }));
-      } else ((e.x += (dx / d) * e.spd * dt), (e.y += (dy / d) * e.spd * dt));
+      } else ((e.x += (dx / d) * e.spd * chill * dt), (e.y += (dy / d) * e.spd * chill * dt));
       if (e.type === "bomber" && d < 42) {
         // Blows up next to you: dash away when it blinks.
         st.novas.push({ x: e.x, y: e.y, r: 6, maxR: 70, life: 0.25 });
@@ -603,9 +683,31 @@ export function buildSwarm(): HTMLElement {
         bs.x += (dx / d) * bs.spd * dt;
         bs.y += (dy / d) * bs.spd * dt;
       }
-      bs.shootCd -= dt;
-      bs.cdB -= dt;
-      if (bs.kind === "titan") {
+      const rage = bs.enraged ? 1.5 : 1;
+      bs.shootCd -= dt * rage;
+      bs.cdB -= dt * rage;
+      if (!bs.enraged && bs.hp < bs.max / 2) {
+        bs.enraged = true;
+        float(bs.x, bs.y - bs.r - 16, "ENRAGED", "#ff6b7a");
+        juice.blink(0.25, "#e5484d");
+        jolt(10);
+        tone(90, 60, 0.6, "sawtooth", 0.12);
+      }
+      if (bs.kind === "overmind") {
+        // Three spinning arms of shots, and it blinks to a new spot now and then.
+        if (bs.shootCd <= 0) {
+          bs.shootCd = 0.16;
+          for (let k = 0; k < (bs.enraged ? 4 : 3); k++) shoot(st.time * 1.4 + (Math.PI * 2 * k) / (bs.enraged ? 4 : 3), 170, 12);
+        }
+        if (bs.cdB <= 0) {
+          bs.cdB = 5;
+          burst(bs.x, bs.y, "#14d8a0", 20, 160);
+          bs.x = 80 + rnd() * (W - 160);
+          bs.y = 80 + rnd() * (H - 160);
+          burst(bs.x, bs.y, "#14d8a0", 20, 160);
+          tone(1200, 300, 0.2, "sine", 0.08);
+        }
+      } else if (bs.kind === "titan") {
         // A ring of shots, and now and then a few minions.
         if (bs.shootCd <= 0) {
           bs.shootCd = 1.6;
@@ -638,11 +740,19 @@ export function buildSwarm(): HTMLElement {
       if (d < bs.r + p.r) hurt(24);
       if (bs.hp <= 0) {
         play("chime");
-        jolt(14);
-        burst(bs.x, bs.y, "#ffe066", 40, 240);
+        jolt(16);
+        juice.freeze(0.18);
+        juice.blink(0.4, "#ffe066");
+        [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.18, "triangle", 0.1, i * 0.07));
+        burst(bs.x, bs.y, "#ffe066", 50, 260);
+        burst(bs.x, bs.y, BOSSES[bs.kind].color, 30, 180);
+        st.novas.push({ x: bs.x, y: bs.y, r: 10, maxR: 260, life: 0.4 });
         st.runShards += 15 + st.wave * 5;
         st.kills++;
-        float(bs.x, bs.y, "TITAN DOWN", "#ffe066");
+        float(bs.x, bs.y, `${BOSSES[bs.kind].name.toUpperCase()} DOWN`, "#ffe066");
+        medal("boss");
+        if (bs.kind !== "titan") medal(bs.kind);
+        st.eBullets = [];
         st.boss = null;
       }
     }
@@ -661,7 +771,7 @@ export function buildSwarm(): HTMLElement {
       const dx = p.x - gm.x, dy = p.y - gm.y, d = Math.hypot(dx, dy);
       if (d < reach) ((gm.x += (dx / Math.max(1, d)) * 380 * dt), (gm.y += (dy / Math.max(1, d)) * 380 * dt));
       if (d < p.r + 8) {
-        if (gm.shard) st.runShards += 2;
+        if (gm.shard) ((st.runShards += 2), tone(1320, 1760, 0.05, "sine", 0.05));
         st.xp += gm.val;
         st.gems.splice(i, 1);
         if (st.xp >= st.nextXp && !over) {
@@ -713,13 +823,23 @@ export function buildSwarm(): HTMLElement {
 
   function draw() {
     const p = st.p;
-    g.save();
-    if (st.shake) g.translate((rnd() - 0.5) * st.shake, (rnd() - 0.5) * st.shake);
+    juice.begin(g);
     const bg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
     bg.addColorStop(0, "#0a1630");
     bg.addColorStop(1, "#03050d");
     g.fillStyle = bg;
     g.fillRect(-20, -20, W + 40, H + 40);
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (const n of nebulae) {
+      const nx = n.x * W, ny = ((n.y * H + st.time * n.s) % (H + n.r * 2)) - n.r;
+      const ng = g.createRadialGradient(nx, ny, 10, nx, ny, n.r);
+      ng.addColorStop(0, n.c + "55");
+      ng.addColorStop(1, n.c + "00");
+      g.fillStyle = ng;
+      g.fillRect(nx - n.r, ny - n.r, n.r * 2, n.r * 2);
+    }
+    g.restore();
     for (const s of st.stars) {
       g.fillStyle = `rgba(190,230,255,${s.a})`;
       const r = Math.max(1, Math.round(s.r));
@@ -739,6 +859,32 @@ export function buildSwarm(): HTMLElement {
       g.arc(n.x, n.y, n.r, 0, Math.PI * 2);
       g.stroke();
     }
+    if (st.wep.cryoLv) {
+      g.fillStyle = "rgba(150,220,255,.06)";
+      g.strokeStyle = "rgba(150,220,255,.25)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(p.x, p.y, 110 + st.wep.cryoLv * 20, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    for (const hl of st.holes) {
+      const hg = g.createRadialGradient(hl.x, hl.y, 4, hl.x, hl.y, hl.r);
+      hg.addColorStop(0, "rgba(0,0,0,.95)");
+      hg.addColorStop(0.25, "rgba(120,60,220,.6)");
+      hg.addColorStop(1, "rgba(120,60,220,0)");
+      g.fillStyle = hg;
+      g.beginPath();
+      g.arc(hl.x, hl.y, hl.r, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "rgba(200,160,255,.5)";
+      g.lineWidth = 2;
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        g.arc(hl.x, hl.y, hl.r * (0.3 + k * 0.2), st.time * 4 + k, st.time * 4 + k + 1.6);
+        g.stroke();
+      }
+    }
     for (const gm of st.gems) {
       const s = gm.shard ? 5 : 4;
       g.fillStyle = gm.shard ? "#ffc93c" : "#3ee0a0";
@@ -749,6 +895,17 @@ export function buildSwarm(): HTMLElement {
       const s = Math.round(e.r);
       g.fillStyle = e.flash > 0 ? "#ffffff" : e.color;
       if (e.type === "bomber" && Math.hypot(p.x - e.x, p.y - e.y) < 120 && Math.floor(st.time * 12) % 2) g.fillStyle = "#ff3b3b";
+      if (e.elite) {
+        g.save();
+        g.strokeStyle = "#ffd84a";
+        g.lineWidth = 2;
+        g.globalAlpha = 0.6 + Math.sin(st.time * 8) * 0.3;
+        g.beginPath();
+        g.arc(e.x, e.y, s * 1.6, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+      if (e.type === "phantom") g.globalAlpha = 0.55 + Math.sin(st.time * 6 + e.x) * 0.3;
       if (e.type === "drone" || e.type === "tank") g.fillRect(Math.round(e.x - s), Math.round(e.y - s), s * 2, s * 2);
       else if (e.type === "charger") {
         const a = Math.atan2(p.y - e.y, p.x - e.x);
@@ -779,15 +936,25 @@ export function buildSwarm(): HTMLElement {
       g.fillStyle = "#050a16";
       g.fillRect(Math.round(e.x - s * 0.5), Math.round(e.y - s * 0.3), Math.max(2, s * 0.3), Math.max(2, s * 0.3));
       g.fillRect(Math.round(e.x + s * 0.2), Math.round(e.y - s * 0.3), Math.max(2, s * 0.3), Math.max(2, s * 0.3));
+      g.globalAlpha = 1;
     }
     if (st.boss) {
       const b = st.boss;
+      g.save();
+      g.globalCompositeOperation = "lighter";
+      const aura = g.createRadialGradient(b.x, b.y, b.r * 0.5, b.x, b.y, b.r * 2.2);
+      aura.addColorStop(0, (b.enraged ? "#e5484d" : BOSSES[b.kind].color) + "66");
+      aura.addColorStop(1, "#00000000");
+      g.fillStyle = aura;
+      g.fillRect(b.x - b.r * 2.2, b.y - b.r * 2.2, b.r * 4.4, b.r * 4.4);
+      g.restore();
       g.fillStyle = b.flash > 0 ? "#ffffff" : BOSSES[b.kind].color;
-      g.strokeStyle = "#ffd0d6";
+      g.strokeStyle = b.enraged ? "#ff6b7a" : "#ffd0d6";
       g.lineWidth = 3;
       g.beginPath();
       if (b.kind === "titan") g.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       else if (b.kind === "warden") g.rect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+      else if (b.kind === "overmind") for (let k = 0; k < 16; k++) g.lineTo(b.x + Math.cos(k * 0.3927 - st.time) * b.r * (k % 2 ? 0.72 : 1), b.y + Math.sin(k * 0.3927 - st.time) * b.r * (k % 2 ? 0.72 : 1));
       else for (let k = 0; k < 6; k++) g.lineTo(b.x + Math.cos(k * 1.047 + st.time) * b.r, b.y + Math.sin(k * 1.047 + st.time) * b.r);
       g.closePath();
       g.fill();
@@ -823,6 +990,18 @@ export function buildSwarm(): HTMLElement {
     }
     g.globalAlpha = 1;
     for (const hp of helpers()) jet(hp.x, hp.y, p.angle, 0.5, "#9fe870");
+    // Neon: a soft glow under every shot.
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (const b of st.bullets) {
+      g.fillStyle = b.color + "40";
+      g.fillRect(Math.round(b.x - 7), Math.round(b.y - 7), 14, 14);
+    }
+    for (const b of st.eBullets) {
+      g.fillStyle = "#e879f940";
+      g.fillRect(Math.round(b.x - 9), Math.round(b.y - 9), 18, 18);
+    }
+    g.restore();
     for (const b of st.bullets) {
       g.fillStyle = b.color;
       g.fillRect(Math.round(b.x - 3), Math.round(b.y - 3), 6, 6);
@@ -878,7 +1057,7 @@ export function buildSwarm(): HTMLElement {
     g.fillStyle = p.dashCd <= 0 ? "#3fd6ee" : "#7d8590";
     g.fillText(p.dashCd <= 0 ? "Dash ready (Space)" : `Dash ${p.dashCd.toFixed(1)}s`, 14, H - 14);
     const w = st.wep;
-    const load = ([["Pulse", w.pulseLv], ["Blades", w.bladesLv], ["Lightning", w.lightLv], ["Missiles", w.missileLv], ["EMP", w.novaLv], ["Laser", w.laserLv], ["Mines", w.mineLv], ["Helpers", w.helperLv], ["Repair", w.regenLv]] as const)
+    const load = ([["Pulse", w.pulseLv], ["Blades", w.bladesLv], ["Lightning", w.lightLv], ["Missiles", w.missileLv], ["EMP", w.novaLv], ["Laser", w.laserLv], ["Mines", w.mineLv], ["Helpers", w.helperLv], ["Repair", w.regenLv], ["Cryo", w.cryoLv], ["Singularity", w.singLv]] as const)
       .filter(([, lv]) => lv)
       .map(([n, lv]) => `${n} ${lv}`)
       .join(" · ");
@@ -896,9 +1075,24 @@ export function buildSwarm(): HTMLElement {
       g.font = "600 16px system-ui, sans-serif";
       g.fillStyle = "#9fe8f6";
       g.fillText("Click to start", W / 2, H / 2 + 24);
+      if (best.time) {
+        g.font = "500 13px system-ui, sans-serif";
+        g.fillStyle = "#9fb3c8";
+        g.fillText(`Longest run ${Math.floor(best.time / 60)}:${String(best.time % 60).padStart(2, "0")} · furthest wave ${best.wave}`, W / 2, H / 2 + 52);
+      }
+    } else if (paused && !document.querySelector(".modal-backdrop")) {
+      g.fillStyle = "rgba(4,8,18,.6)";
+      g.fillRect(-20, -20, W + 40, H + 40);
+      g.textAlign = "center";
+      g.fillStyle = "#ffffff";
+      g.font = "900 40px system-ui, sans-serif";
+      g.fillText("Paused", W / 2, H / 2 - 10);
+      g.font = "600 16px system-ui, sans-serif";
+      g.fillStyle = "#9fe8f6";
+      g.fillText("Press Esc or P to carry on", W / 2, H / 2 + 24);
     }
     g.textAlign = "start";
-    g.restore();
+    juice.end(g, W, H);
   }
 
   // ---- input (keys only while the game has focus)
@@ -920,6 +1114,12 @@ export function buildSwarm(): HTMLElement {
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", up);
   canvas.addEventListener("keydown", (e) => {
+    if (isPauseKey(e) && started && !over && !e.repeat && !document.querySelector(".modal-backdrop")) {
+      e.preventDefault();
+      paused = !paused;
+      mouse.down = false;
+      return;
+    }
     if (/^(Arrow|Key[WASD]$|Space$|ShiftLeft$)/.test(e.code)) e.preventDefault();
     keys[e.code] = true;
     if ((e.code === "Space" || e.code === "ShiftLeft") && !e.repeat) dash();
@@ -943,7 +1143,7 @@ export function buildSwarm(): HTMLElement {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     if (!over) for (const s of st.stars) if ((s.y += s.s * dt) > H) ((s.y = -4), (s.x = rnd() * W));
-    update(dt);
+    update(juice.step(dt));
     draw();
     canvas.dataset.state = !started ? "ready" : over ? "over" : paused ? "paused" : "playing";
     canvas.dataset.boss = st.boss ? `${st.boss.kind} ${Math.ceil(st.boss.hp)}` : "";
@@ -966,10 +1166,16 @@ export function buildSwarm(): HTMLElement {
         lvEl,
         statsEl,
         h("button", { type: "button", onclick: () => void ships() }, "Ships"),
+        h("button", { type: "button", onclick: () => {
+          const was = paused;
+          paused = true;
+          mouse.down = false;
+          void showMedals("swarm", MEDALS).then(() => ((paused = was), canvas.focus()));
+        } }, "Medals"),
         h("button", { type: "button", class: "primary", onclick: () => void shop() }, "Core shop"),
       ),
     ),
-    h("p", { class: "muted small fish-help" }, "WASD or arrows to move (or hold the mouse) · weapons fire on their own · Space to dash · pick a module at each level up."),
+    h("p", { class: "muted small fish-help" }, "WASD or arrows to move (or hold the mouse) · weapons fire on their own · Space to dash · Esc or P to pause · pick a module at each level up · gold-ringed elites drop extra shards."),
     canvas,
   );
 }

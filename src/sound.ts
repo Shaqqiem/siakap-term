@@ -82,3 +82,21 @@ export function play(name: SoundName) {
       break;
   }
 }
+
+/** A game sound effect: one sweep from f1 to f2. Follows the interface-sounds switch and volume. */
+export function tone(f1: number, f2: number, dur: number, type: OscillatorType = "triangle", gain = 0.1, delay = 0) {
+  if (!uiOn || volume <= 0) return;
+  const c = audio();
+  if (!c) return;
+  const t = c.currentTime + 0.005 + delay;
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f1, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur);
+  g.gain.setValueAtTime(Math.max(0.0002, gain * volume), t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(c.destination);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}

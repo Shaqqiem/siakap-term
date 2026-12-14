@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --no-warnings --test src/kapistate.test.ts src/keys.test.ts src/macros.test.ts src/themes.test.ts src/diag.test.ts src/iconsets.test.ts src/forwards.test.ts src/fishlogic.test.ts src/platform.test.ts src/savequeue.test.ts src/searchmatch.test.ts src/workflow.test.ts src/connection.test.ts src/quickconnect.test.ts src/sessionorg.test.ts src/workspace.test.ts src/broadcast.test.ts src/skin-colours.test.ts src/panelkeys.test.ts src/sftp-view.test.ts src/devcmd.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test src/kapistate.test.ts src/keys.test.ts src/macros.test.ts src/themes.test.ts src/diag.test.ts src/iconsets.test.ts src/forwards.test.ts src/fishlogic.test.ts src/medals.test.ts src/platform.test.ts src/savequeue.test.ts src/searchmatch.test.ts src/workflow.test.ts src/connection.test.ts src/quickconnect.test.ts src/sessionorg.test.ts src/workspace.test.ts src/broadcast.test.ts src/skin-colours.test.ts src/panelkeys.test.ts src/sftp-view.test.ts src/devcmd.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

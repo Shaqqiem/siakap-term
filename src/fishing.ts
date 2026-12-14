@@ -5,10 +5,12 @@
 // strike. Then the reel bar: hold to lift the green zone, let go to drop it,
 // and keep the fish inside until the catch bar is full.
 // Free fishing or a two-minute tournament; coins from catches buy rods and
-// lures (the same coins as Kapi's shop). Runs only while its tab is in front.
+// lures (the same coins as Kapi's shop). Each day one kind of fish is worth a
+// bonus; medals pay Kapi coins. P pauses. Runs only while its tab is in front.
 import { addCoins, coins, kapi, spendCoins } from "./companion";
 import { haunt } from "./eggs";
 import { drawFish, shade } from "./fishart";
+import { award, showMedals, type Medal } from "./gamekit";
 const shadeOf = (c: string) => shade(c, -0.5);
 import {
   biteWait, comboBonus, FISH_SPECS, inZone, isFullMoon, LURES, moonPhase, pickBite, pickKind, points, record, reelStart, reelStep, RODS, rollWeight,
@@ -16,8 +18,26 @@ import {
 } from "./fishlogic";
 import { coinsFor, isRoyal } from "./kapistate";
 import { decorativeMotionAllowed } from "./motion";
-import { play } from "./sound";
+import { play, tone } from "./sound";
 import { h, modal } from "./ui";
+
+const MEDALS: Medal[] = [
+  { id: "first", name: "Tight lines", about: "Land your first fish", coins: 5 },
+  { id: "golden", name: "Midas touch", about: "Land a golden siakap", coins: 20 },
+  { id: "giant", name: "Monster of the deep", about: "Land Siakap Gergasi", coins: 25 },
+  { id: "chest", name: "X marks the spot", about: "Reel in a treasure chest", coins: 15 },
+  { id: "perfect", name: "Sharpshooter", about: "Make a perfect cast", coins: 5 },
+  { id: "streak", name: "Hot hand", about: "A streak of 8 catches in free fishing", coins: 15 },
+  { id: "tour500", name: "Contender", about: "Score 500 in a tournament", coins: 10 },
+  { id: "tour1500", name: "Champion", about: "Score 1,500 in a tournament", coins: 25 },
+  { id: "daily", name: "Regular", about: "Land today's catch", coins: 10 },
+  { id: "book", name: "Naturalist", about: "Catch siakap, tilapia, keli and kembung", coins: 15 },
+];
+const DAILY_KEY = "siakap.fishing.daily";
+const DAILY_KINDS: FishKind[] = ["siakap", "tilapia", "keli", "kembung"];
+const today = () => new Date().toLocaleDateString("en-CA");
+/** The same fish all day, a different one most days. */
+const dailyKind = () => DAILY_KINDS[Math.floor(Date.now() / 864e5) % DAILY_KINDS.length];
 
 type State = "ready" | "charging" | "flying" | "waiting" | "bite" | "reeling" | "result" | "over";
 type Mode = "free" | "tour";
@@ -220,6 +240,9 @@ export function buildFishing(accent: () => string): HTMLElement {
   let shake = 0;
   let leap: { sw: Swimmer; x: number; y: number; vx: number; vy: number; t: number; spin: number } | null = null;
   let reelHint = !best.score;
+  let stop = 0, paused = false, tick = 0;
+  let dailyDone = load<string>(DAILY_KEY, (v) => typeof v === "string", "") === today();
+  const medal = (id: string) => award("fishing", MEDALS, id);
   // Weather and sky.
   const rain = rng() < 0.25;
   let flash = 0;
@@ -406,7 +429,9 @@ export function buildFishing(accent: () => string): HTMLElement {
       }
     } else if (state === "bite" && hooked) {
       play("click");
-      jolt(4);
+      tone(200, 900, 0.15, "sawtooth", 0.06);
+      jolt(6);
+      stop = 0.08;
       splash(lureP.x, surface(), 12);
       reel = reelStart(hooked.kind, rod(), hooked.ghost ? 0.15 : 0);
       hooked.mode = "hooked";
@@ -419,7 +444,8 @@ export function buildFishing(accent: () => string): HTMLElement {
       state = "flying";
       play("click");
       perfect = power >= 0.96;
-      if (perfect) (shout("PERFECT CAST", "points ×1.5 on this one", "#7ee787"), sparkle(tip().x, tip().y, 24, "#7ee787"));
+      tone(900, 300, 0.25, "sine", 0.06);
+      if (perfect) (shout("PERFECT CAST", "points ×1.5 on this one", "#7ee787"), sparkle(tip().x, tip().y, 24, "#7ee787"), medal("perfect"));
       const t = tip();
       lureP.castX = W * 0.28 + power * W * 0.55;
       lureP.x = t.x;
@@ -443,6 +469,7 @@ export function buildFishing(accent: () => string): HTMLElement {
       }
       return;
     }
+    if (paused) return void (paused = false);
     canvas.setPointerCapture(e.pointerId);
     press();
   });
@@ -455,6 +482,13 @@ export function buildFishing(accent: () => string): HTMLElement {
     if (state === "waiting" || state === "flying") lureP.depth = Math.min(1, Math.max(0, (y - surface() - 24 * k) / (floor() - surface() - 50 * k)));
   });
   canvas.addEventListener("keydown", (e) => {
+    if (e.code === "KeyP" && !e.repeat) {
+      e.preventDefault();
+      paused = !paused;
+      holding = false;
+      return;
+    }
+    if (paused) return;
     if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
       if (!e.repeat) press();
@@ -514,6 +548,21 @@ export function buildFishing(accent: () => string): HTMLElement {
     if (streak > (best.streak ?? 0)) best = { ...best, streak };
     save(BEST_KEY, best);
     showScore();
+    medal("first");
+    if (sw.kind === "golden" || sw.kind === "giant" || sw.kind === "chest") medal(sw.kind);
+    if (mode === "free" && streak >= 8) medal("streak");
+    if (mode === "tour" && score >= 500) medal("tour500");
+    if (mode === "tour" && score >= 1500) medal("tour1500");
+    if (DAILY_KINDS.every((x) => book[x])) medal("book");
+    if (!dailyDone && sw.kind === dailyKind() && !sw.ghost) {
+      dailyDone = true;
+      save(DAILY_KEY, today());
+      addCoins(20);
+      medal("daily");
+      window.setTimeout(() => shout("TODAY'S CATCH!", "+20 coins for Kapi", "#7ee787"), 1300);
+    }
+    [523, 659, 784].forEach((f, i) => tone(f, f, 0.15, "triangle", 0.08, i * 0.06));
+    if (sw.kind === "golden" || sw.crown || sw.kind === "giant") ((stop = 0.14), tone(1046, 1568, 0.4, "triangle", 0.1, 0.2));
     kapi({ e: "catch", kind: key === "royal" ? "royal" : key === "ghost" ? "ghost" : sw.kind, points: pts });
     // Out of the water it comes, towards the boat.
     const b = boat();
@@ -661,6 +710,12 @@ export function buildFishing(accent: () => string): HTMLElement {
           hooked.y = lureP.y;
           hooked.dir = -1;
           if (!inZone(reel) && rng() < 6 * dt) splash(lureP.x, surface(), 2, 120);
+          // Reel clicks while you wind, a creak while the fish pulls.
+          if ((tick -= dt) <= 0) {
+            if (holding) ((tick = 0.07), tone(1100 + reel.progress * 700, 900 + reel.progress * 600, 0.02, "square", 0.025));
+            else if (!inZone(reel)) ((tick = 0.3), tone(150, 120, 0.12, "sawtooth", 0.03));
+            else tick = 0.1;
+          }
           if (res === "caught") landed(hooked);
           else if (res === "escaped") (jolt(6), finish("It shook the hook and got away.", false));
           else setStatus(inZone(reel) ? "Got it, keep it in the green..." : holding ? "Lifting..." : "Hold to lift the green zone, let go to drop it.");
@@ -751,6 +806,30 @@ export function buildFishing(accent: () => string): HTMLElement {
       g.beginPath();
       for (const [ox, oy, r] of [[0, 0, 18], [22, -8, 22], [46, 0, 17], [24, 6, 20]]) g.ellipse(cx + ox * k, cy + oy * k, r * k * 1.3, r * k * 0.7, 0, 0, Math.PI * 2);
       g.fill();
+    }
+    // Gulls by day, fireflies over the hills at night.
+    if (night < 0.5 && !rain) {
+      g.strokeStyle = "rgba(40,50,60,.7)";
+      g.lineWidth = 1.6 * k;
+      for (let i = 0; i < 3; i++) {
+        const gx = ((i * 0.37 + clock * 0.02 * (1 + i * 0.2)) % 1.3) * W - W * 0.15, gy = S * (0.22 + i * 0.09) + Math.sin(clock * 0.7 + i) * 6 * k;
+        const flap = Math.sin(clock * 6 + i * 2) * 4 * k;
+        g.beginPath();
+        g.moveTo(gx - 8 * k, gy - flap);
+        g.quadraticCurveTo(gx - 4 * k, gy - 4 * k, gx, gy);
+        g.quadraticCurveTo(gx + 4 * k, gy - 4 * k, gx + 8 * k, gy - flap);
+        g.stroke();
+      }
+    } else if (night > 0.6) {
+      for (let i = 0; i < 14; i++) {
+        const fx = W * (0.55 + ((i * 0.071) % 0.4)) + Math.sin(clock * 0.6 + i * 3) * 14 * k, fy = S - 10 * k - ((i * 13) % 30) * k + Math.cos(clock * 0.8 + i) * 6 * k;
+        g.globalAlpha = 0.3 + 0.7 * Math.max(0, Math.sin(clock * 2 + i * 1.7));
+        g.fillStyle = "#d8ff7a";
+        g.beginPath();
+        g.arc(fx, fy, 1.6 * k, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.globalAlpha = 1;
     }
     // Hills: two layers, and a kampung house whose window lights up at night.
     for (const [layer, dark, amp] of [[0, 0.35, 34], [1, 0.6, 20]] as const) {
@@ -1140,6 +1219,14 @@ export function buildFishing(accent: () => string): HTMLElement {
     g.fill();
     g.fillStyle = "rgba(255,255,255,.85)";
     g.fillText(text, W - tw - 20 * k, 29 * k);
+    const daily = dailyDone ? "Today's catch: done" : `Today's catch: ${FISH_SPECS[dailyKind()].name} · +20 coins`;
+    const dw = g.measureText(daily).width;
+    g.fillStyle = "rgba(0,0,0,.35)";
+    g.beginPath();
+    g.roundRect(W - dw - 28 * k, 42 * k, dw + 16 * k, 24 * k, 12 * k);
+    g.fill();
+    g.fillStyle = dailyDone ? "#7ee787" : "#ffd166";
+    g.fillText(daily, W - dw - 20 * k, 59 * k);
     if (mode === "tour" && state !== "over") {
       const left = Math.max(0, Math.ceil(countdown > 0 ? TOUR_SECS : tourLeft));
       const txt = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
@@ -1166,11 +1253,23 @@ export function buildFishing(accent: () => string): HTMLElement {
       return;
     }
     if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+    let dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
-    update(dt);
+    if (stop > 0) ((stop -= dt), (dt = 0)); // hit-stop: a beat of stillness on a strike
+    if (!paused) update(dt);
     draw();
-    canvas.dataset.state = state;
+    if (paused) {
+      g.fillStyle = "rgba(0,0,0,.5)";
+      g.fillRect(0, 0, W, H);
+      g.textAlign = "center";
+      g.fillStyle = "#ffffff";
+      g.font = `800 ${40 * k}px system-ui, sans-serif`;
+      g.fillText("Paused", W / 2, H / 2);
+      g.font = `600 ${16 * k}px system-ui, sans-serif`;
+      g.fillText("Press P or click to carry on", W / 2, H / 2 + 30 * k);
+      g.textAlign = "start";
+    }
+    canvas.dataset.state = paused ? "paused" : state;
   };
   requestAnimationFrame(frame);
   showScore();
@@ -1192,9 +1291,10 @@ export function buildFishing(accent: () => string): HTMLElement {
         tourBtn,
         h("button", { type: "button", onclick: () => openTackle(tackle, () => (save(TACKLE_KEY, tackle), showScore())) }, "Tackle"),
         h("button", { type: "button", onclick: () => openBook(book, best) }, "Fish book"),
+        h("button", { type: "button", onclick: () => ((paused = true), void showMedals("fishing", MEDALS).then(() => ((paused = false), canvas.focus()))) }, "Medals"),
       ),
     ),
-    h("p", { class: "muted small fish-help" }, "Hold to cast · move the lure with the mouse or ↑ ↓, click to twitch it · when the float goes under, click · then hold to lift the green zone and keep the fish in it · Esc cuts the line."),
+    h("p", { class: "muted small fish-help" }, "Hold to cast · move the lure with the mouse or ↑ ↓, click to twitch it · when the float goes under, click · then hold to lift the green zone and keep the fish in it · Esc cuts the line · P pauses."),
     canvas,
     status,
     log,
