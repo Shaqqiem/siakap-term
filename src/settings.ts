@@ -88,6 +88,8 @@ export class SettingsPanel {
   onPlayFishing?: () => void;
   /** Set by main.ts: open Siakap Hunter. */
   onPlayHunter?: () => void;
+  /** Set by main.ts: open Cyber Swarm. */
+  onPlaySwarm?: () => void;
   /** Set by main.ts: delete all sessions or macros (asks first). */
   onDeleteAll?: (kind: "sessions" | "macros") => void;
   /** Set by main.ts: how many macros there are, and how many ask to be edited before running. */
@@ -949,6 +951,11 @@ export class SettingsPanel {
         "Siakap Hunter",
         "Dive with a harpoon gun: swim, aim and fire, dash past puffers and sharks, keep your oxygen up, and take on a boss every wave. It's a beta too.",
         h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-hunter", onclick: () => this.onPlayHunter?.() }, "Play")),
+      ),
+      this.row(
+        "Cyber Swarm",
+        "Fly a ship through an endless swarm: weapons fire on their own, pick a new module at every level up, beat three kinds of boss, and spend data shards on upgrades that last. A beta too.",
+        h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-swarm", onclick: () => this.onPlaySwarm?.() }, "Play")),
       ),
       this.sub("Welcome splash"),
       this.toggle("splash", "Show a welcome splash when Siakap starts", "The logo and a greeting, or a short fishing animation, for two or three seconds. Click or press a key to skip it."),
