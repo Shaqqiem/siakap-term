@@ -31,7 +31,8 @@ export type KapiEvent =
   | { e: "newkey" | "changed" | "changedDone" | "touch" | "touchDone" }
   | { e: "newkeyDone"; trusted: boolean }
   | { e: "macroStart" | "macroLine" | "macroEnd" }
-  | { e: "catch"; kind: string; points?: number };
+  | { e: "catch"; kind: string; points?: number }
+  | { e: "ghost" };
 
 let sink: ((ev: KapiEvent) => void) | null = null;
 /** Tell Kapi something happened. Does nothing while it's switched off. */
@@ -394,6 +395,9 @@ export class Companion {
         return;
       case "catch":
         return this.caught(ev.kind, ev.points ?? 0);
+      case "ghost":
+        this.setMood("careful");
+        return this.say(pick(["Hiii... did you see that?", "Something just swam past. Not me.", "Jangan tegur. Just keep typing."]), false, 3500, true);
     }
   }
 

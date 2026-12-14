@@ -1,7 +1,8 @@
 import { decorativeMotionAllowed } from "./motion";
 // Small extras.
-import { FISH, GOLD, paintFish, swimBy } from "./screensaver";
-import { isRoyal } from "./kapistate";
+import { FISH, GOLD, ghostBy, paintFish, swimBy } from "./screensaver";
+import { dayNumber, isRoyal } from "./kapistate";
+import { kapi } from "./companion";
 import { play } from "./sound";
 import { h, modal, toast } from "./ui";
 
@@ -27,7 +28,32 @@ export function specialDay(d = new Date()): Day | null {
 
 const SEQ = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
 
+let haunted = false;
+/** The ghost fish you caught follows you back to a terminal. */
+export const haunt = () => (haunted = true);
+
+function ghost() {
+  if (document.hidden || document.getElementById("app")?.classList.contains("hidden")) return;
+  ghostBy();
+  window.setTimeout(() => kapi({ e: "ghost" }), 4000);
+}
+
 export function installEggs(accent: () => string) {
+  // Between midnight and one, an ikan hantu drifts across the terminal. Once a night.
+  let night = -1;
+  window.setInterval(() => {
+    const d = new Date();
+    if (d.getHours() === 0 && night !== dayNumber(d) && Math.random() < 1 / 20) {
+      night = dayNumber(d);
+      ghost();
+    }
+  }, 60_000);
+  document.addEventListener("focusin", (e) => {
+    if (haunted && (e.target as HTMLElement).closest?.(".xterm")) {
+      haunted = false;
+      window.setTimeout(ghost, 1500);
+    }
+  });
   let pos = 0;
   window.addEventListener(
     "keydown",

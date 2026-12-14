@@ -6,7 +6,8 @@
 // The sky follows this PC's clock, and now and then it rains.
 import { kapi } from "./companion";
 import { FISH_SPECS, fightStep, isFullMoon, moonPhase, pickKind, points, record, rollWeight, streakBonus, type Book, type BookKey, type Fight, type FishKind } from "./fishlogic";
-import { FISH, GOLD, paintFish } from "./screensaver";
+import { FISH, GHOST, GOLD, paintFish } from "./screensaver";
+import { haunt } from "./eggs";
 import { isRoyal } from "./kapistate";
 import { decorativeMotionAllowed } from "./motion";
 import { play } from "./sound";
@@ -42,7 +43,6 @@ const PALETTES: Record<FishKind, Record<string, string> | null> = {
   boot: null,
   chest: null,
 };
-const GHOST = { B: "#cfe6f0", S: "#e9f6fb", L: "#ffffff", F: "#bcdbe8", T: "#bcdbe8", E: "#6fd3ff", P: "#0b2a3a" };
 const SCALE: Record<FishKind, number> = { siakap: 1, golden: 1.15, tilapia: 0.7, keli: 0.85, kembung: 0.6, boot: 1, giant: 2.3, chest: 1 };
 const BOOT = ["..BBBB....", "..BBBB....", "..BBBB....", "..BBBBBBB.", ".BBBBBBBBB", "SSSSSSSSSS"];
 const BOOT_C = { B: "#4a3a2a", S: "#2a2a2a" };
@@ -398,7 +398,7 @@ export function buildFishing(accent: () => string): HTMLElement {
     if (pts) pops.push({ x: sw.x + 10 * px, y: surface() - px * 10, text: `+${pts}`, life: 0, col: sw.kind === "golden" || sw.crown ? "#ffd166" : "#ffffff" });
     if (sw.kind === "boot" && ++boots === 2) shout("A MATCHING PAIR", "Fashion.", "#d2a8ff");
     else if (sw.crown) shout("ROYAL SIAKAP", "One in ten thousand", "#ffd166");
-    else if (sw.ghost) shout("IKAN HANTU", "...it's see-through", "#9fe4ff");
+    else if (sw.ghost) (shout("IKAN HANTU", "...it's see-through", "#9fe4ff"), haunt());
     else if (sw.kind === "giant") shout("SIAKAP GERGASI!", `${sw.kg} kg monster`, "#ff7b72");
     else if (sw.kind === "chest") shout("TREASURE!", `${pts} points of old gold`, "#ffd166");
     else if (page.isNew) shout("NEW FISH!", `${name} is in your book`, "#7ee787");

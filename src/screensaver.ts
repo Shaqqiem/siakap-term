@@ -155,6 +155,59 @@ export function swimBy(accent: string, opts: { giant?: boolean } = {}) {
   requestAnimationFrame(frame);
 }
 
+/** Ikan hantu: pale, see-through, flickers. */
+export const GHOST: Record<string, string> = { B: "#cfe6f0", S: "#e9f6fb", L: "#ffffff", F: "#bcdbe8", T: "#bcdbe8", E: "#6fd3ff", P: "#0b2a3a" };
+
+/** One ghost fish drifting slowly across the terminal in front (or the window). */
+export function ghostBy() {
+  if (!decorativeMotionAllowed() || document.querySelector(".swim-by.ghost")) return;
+  const pane = document.querySelector<HTMLElement>(".tab-content:not(.hidden) .pane.focused") ?? document.querySelector<HTMLElement>(".workspace");
+  const box = pane?.getBoundingClientRect();
+  if (!box || box.width < 100 || box.height < 60) return;
+  const c = document.createElement("canvas");
+  c.className = "swim-by ghost";
+  Object.assign(c.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  document.body.append(c);
+  const dpr = devicePixelRatio || 1;
+  c.width = Math.floor(box.width * dpr);
+  c.height = Math.floor(box.height * dpr);
+  const g = c.getContext("2d")!;
+  const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+  const px = Math.round(Math.min(9, Math.max(4, box.height / 40)) * dpr);
+  const w = FISH[0].length * px;
+  const baseY = c.height * (0.3 + Math.random() * 0.4);
+  let x = dir === 1 ? -w : c.width;
+  const speed = c.width / 9; // about nine seconds to cross
+  const trail: { x: number; y: number; life: number }[] = [];
+  let last = performance.now();
+  const frame = (now: number) => {
+    if (!c.isConnected || !decorativeMotionAllowed()) return c.remove();
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const t = now / 1000;
+    x += dir * speed * dt * (0.7 + 0.5 * Math.sin(t * 1.3)); // drifts, hesitates, drifts
+    const y = baseY + Math.sin(t * 1.7) * px * 4;
+    g.clearRect(0, 0, c.width, c.height);
+    if (Math.random() < dt * 20) trail.push({ x: dir === 1 ? x : x + w, y: y + (2 + Math.random() * 6) * px, life: 1 });
+    g.fillStyle = "#cfe6f0";
+    for (const p of trail) {
+      p.life -= dt * 0.9;
+      p.x -= dir * 12 * dpr * dt;
+      if (p.life <= 0) continue;
+      g.globalAlpha = p.life * 0.35;
+      g.fillRect(p.x, p.y, px * 0.6, px * 0.6);
+    }
+    // Fades in, flickers, and every few seconds nearly vanishes.
+    const edge = Math.min(1, (dir === 1 ? x + w : c.width - x) / (w * 2), (dir === 1 ? c.width - x : x + w) / (w * 2));
+    g.globalAlpha = Math.max(0, edge) * (0.35 + 0.2 * Math.sin(t * 9) + (Math.sin(t * 0.9) > 0.85 ? -0.3 : 0.15));
+    paintFish(g, x, y, px, dir, null, Math.sin(t * 6) > 0 ? 1 : 0, GHOST);
+    g.globalAlpha = 1;
+    if ((dir === 1 && x < c.width + 10) || (dir === -1 && x > -w - 10)) requestAnimationFrame(frame);
+    else c.remove();
+  };
+  requestAnimationFrame(frame);
+}
+
 interface Fish {
   x: number;
   y: number;
