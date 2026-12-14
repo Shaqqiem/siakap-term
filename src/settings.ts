@@ -90,6 +90,8 @@ export class SettingsPanel {
   onPlayHunter?: () => void;
   /** Set by main.ts: open Cyber Swarm. */
   onPlaySwarm?: () => void;
+  /** Set by main.ts: open Kopitiam Chaos. */
+  onPlayKopitiam?: () => void;
   /** Set by main.ts: delete all sessions or macros (asks first). */
   onDeleteAll?: (kind: "sessions" | "macros") => void;
   /** Set by main.ts: how many macros there are, and how many ask to be edited before running. */
@@ -956,6 +958,11 @@ export class SettingsPanel {
         "Cyber Swarm",
         "Fly a ship through an endless swarm: weapons fire on their own, pick a new module at every level up, beat three kinds of boss, and spend data shards on upgrades that last. A beta too.",
         h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-swarm", onclick: () => this.onPlaySwarm?.() }, "Play")),
+      ),
+      this.row(
+        "Kopitiam Chaos",
+        "Run a night-market stall: slice and grill siakap, brew teh tarik, steam nasi lemak, and serve each counter before it walks out. Three kinds of shift and kitchen upgrades that last. A beta as well.",
+        h("div", { class: "inline" }, h("span", { class: "badge beta" }, "Beta"), h("button", { type: "button", "data-f": "play-kopitiam", onclick: () => this.onPlayKopitiam?.() }, "Play")),
       ),
       this.sub("Welcome splash"),
       this.toggle("splash", "Show a welcome splash when Siakap starts", "The logo and a greeting, or a short fishing animation, for two or three seconds. Click or press a key to skip it."),

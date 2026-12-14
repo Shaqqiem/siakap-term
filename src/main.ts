@@ -5,6 +5,7 @@ import "./styles.css";
 import { buildFishing } from "./fishing";
 import { buildHunter } from "./hunter";
 import { buildSwarm } from "./swarm";
+import { buildKopitiam } from "./kopitiam";
 import { isMac, isWindows, keyButtonVisible, keyState } from "./platform";
 import { openPalette, type PaletteAction } from "./palette";
 import { actionFor, setCustomKeys } from "./keys";
@@ -132,6 +133,7 @@ settingsPanel.onPreviewScreensaver = () => { tabs.disarmBroadcast(); screensaver
 settingsPanel.onPlayFishing = () => openFishing();
 settingsPanel.onPlayHunter = () => tabs.openPage("hunter", "Siakap Hunter (Beta)", "play", buildHunter);
 settingsPanel.onPlaySwarm = () => tabs.openPage("swarm", "Cyber Swarm (Beta)", "play", buildSwarm);
+settingsPanel.onPlayKopitiam = () => tabs.openPage("kopitiam", "Kopitiam Chaos (Beta)", "play", buildKopitiam);
 settingsPanel.onPluginsChanged = () => void startPlugins();
 settingsPanel.macroCounts = () => ({ total: sidebar.macros.length, asking: sidebar.macros.filter((m) => m.editBeforeRun).length });
 settingsPanel.onMacroReview = async (review) => {
