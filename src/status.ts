@@ -12,6 +12,9 @@ const ERROR_LINE =
   /^(?:(?:bash|zsh|sh|sudo|ssh|usbipd):\s*)?(?:error\b(?!s?\s*[:=]?\s*0\b)|fatal\b|exception\b|traceback \(most recent call last\)|%\s*(?:invalid|error|incomplete|ambiguous)|permission denied\b|access denied\b|connection (?:refused|timed out|closed)\b)/i;
 const NOT_FOUND_LINE = /^(?:[\w./-]+:\s*)+(?:command not found|not found|permission denied)\b/i;
 const PROMPT_END = /(?:^|\s|[\w)\]~/.:\\-])[$#>❯](?:\s*)$/;
+// A program asking for input ("Password:", "Ticket number/URL:", "Continue? ") that then goes quiet is waiting, not busy.
+const INPUT_PROMPT = /[A-Za-z)\]][:?]\s*$/;
+const INPUT_QUIET_MS = 1500;
 
 export class TabCommandStatus {
   state: CommandState = "idle";
@@ -21,6 +24,7 @@ export class TabCommandStatus {
   private osc = "";
   private sawError = false;
   private reported = false;
+  private waitTimer: ReturnType<typeof setTimeout> | undefined;
 
   private change: (state: CommandState, detail: string) => void;
   fallback: boolean;
@@ -31,6 +35,7 @@ export class TabCommandStatus {
   }
 
   reset() {
+    this.stopWait();
     this.state = "idle";
     this.detail = "";
     this.line = "";
@@ -47,6 +52,11 @@ export class TabCommandStatus {
     this.change(state, detail);
   }
 
+  private stopWait() {
+    clearTimeout(this.waitTimer);
+    this.waitTimer = undefined;
+  }
+
   private begin(reported = false) {
     this.line = "";
     this.sawError = false;
@@ -56,6 +66,7 @@ export class TabCommandStatus {
 
   /** Data typed by the user (or a macro). Only Enter and Ctrl+C matter. */
   input(chunk: string) {
+    this.stopWait();
     if (!this.fallback) return;
     for (const ch of chunk) {
       if (ch === "\r" || ch === "\n") {
@@ -100,6 +111,7 @@ export class TabCommandStatus {
 
   /** Text received from the shell or device. */
   output(chunk: string) {
+    this.stopWait();
     for (const ch of chunk) {
       switch (this.escape) {
         case "osc":
@@ -152,11 +164,17 @@ export class TabCommandStatus {
         this.set(this.sawError ? "error" : "success", this.sawError ? "Possible failure: error text detected" : "Prompt returned; success inferred");
         this.line = "";
         this.sawError = false;
+      } else if (INPUT_PROMPT.test(this.line)) {
+        const line = this.line;
+        this.waitTimer = setTimeout(() => {
+          if (this.state === "running" && this.line === line) this.set("idle", "Waiting for input");
+        }, INPUT_QUIET_MS);
       }
     }
   }
 
   closed() {
+    this.stopWait();
     this.line = "";
     this.osc = "";
     this.escape = "";

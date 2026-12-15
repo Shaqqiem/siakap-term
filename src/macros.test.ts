@@ -136,3 +136,23 @@ test("tab status: prompt and error text fallback", () => {
   off.input("ls\r");
   assert.equal(off.state, "idle");
 });
+
+test("tab status: a program waiting at an input prompt is not busy", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const st = new TabCommandStatus(() => {});
+  st.input("octobeam\r");
+  st.output("Available tools:\r\nDO-Ticket number/URL: ");
+  assert.equal(st.state, "running");
+  t.mock.timers.tick(1600);
+  assert.equal(st.state, "idle");
+  assert.equal(st.detail, "Waiting for input");
+  st.input("123\r");
+  assert.equal(st.state, "running");
+  // Output that keeps coming, or a line that isn't a question, stays busy.
+  st.output("Downloading: ");
+  st.output("50%");
+  t.mock.timers.tick(1600);
+  assert.equal(st.state, "running");
+  st.output("\r\nuser@host:~$ ");
+  assert.equal(st.state, "success");
+});
