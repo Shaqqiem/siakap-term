@@ -6,6 +6,12 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-15
+
+### Added
+- Status-word highlighting also colours in-service (green) and out-of-service (red). Hyphenated words are matched
+  whole first, then part by part, so link-down colours "down".
+
 ## [0.18.1] - 2026-12-15
 
 ### Added
