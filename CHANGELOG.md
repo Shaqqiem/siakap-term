@@ -6,6 +6,13 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-15
+
+### Fixed
+- The blue "running" dot on a tab no longer stays on while a program sits waiting for you, for example at a
+  "Password:" or "Ticket number/URL:" prompt. After 1.5 seconds of quiet it clears (hover says "Waiting for input"),
+  and turns blue again when you press Enter.
+
 ## [0.18.2] - 2026-12-15
 
 ### Added
