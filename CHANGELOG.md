@@ -6,6 +6,22 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
+### Added
+- Three new games in Settings → Games: Siakap Hunter, a deep-sea harpoon game with waves and bosses; Cyber Swarm, a
+  survival shooter with upgrade modules and bosses; and Kopitiam Chaos, a night-market cooking stall where you take
+  orders, cook and serve before customers lose patience.
+- Medals in every game, paid in Kapi coins, plus pause (Esc or P), sound and best scores kept per game.
+- Siakap Hunter: harpoon, net and torpedo, new enemies, a boss every few waves, chests, and a darker deep with a
+  headlamp.
+- Kopitiam Chaos: more dishes, VIP orders, a dinner rush and stall upgrades.
+- Fishing: a smoother scene, a skill-based reel, a tournament, a tackle shop and a daily catch bonus.
+
+### Fixed
+- Colour for programs in WSL: Linux apps now see that Siakap supports 24-bit colour (and your NO_COLOR, if set), so
+  they no longer fall back to fewer colours. SSH sessions also offer 24-bit colour to servers that accept it.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added
