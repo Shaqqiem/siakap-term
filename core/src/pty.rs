@@ -80,6 +80,18 @@ fn shell(id: &str, label: &str, program: impl Into<String>, args: &[&str]) -> Sh
     }
 }
 
+/// WSLENV with TERM and COLORTERM (and NO_COLOR when set) added, keeping the user's entries.
+pub fn wslenv(existing: Option<&str>, no_color: bool) -> String {
+    let mut parts: Vec<&str> = existing.unwrap_or("").split(':').filter(|p| !p.is_empty()).collect();
+    let wanted: &[&str] = if no_color { &["TERM", "COLORTERM", "NO_COLOR"] } else { &["TERM", "COLORTERM"] };
+    for w in wanted {
+        if !parts.iter().any(|p| p.split('/').next() == Some(*w)) {
+            parts.push(w);
+        }
+    }
+    parts.join(":")
+}
+
 /// Parse `wsl -l -q` output into distro names.
 pub fn parse_wsl_list(out: &str) -> Vec<String> {
     out.lines()
@@ -193,6 +205,12 @@ impl LocalPty {
         cmd.args(&shell.args);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        // wsl.exe drops Windows variables unless WSLENV names them, so Linux apps
+        // would not see the colour support we advertise (or the user's NO_COLOR).
+        if cfg!(windows) {
+            let no_color = std::env::var_os("NO_COLOR").is_some();
+            cmd.env("WSLENV", wslenv(std::env::var("WSLENV").ok().as_deref(), no_color));
+        }
         // Apps opened from the Finder get no locale, so zsh and friends would
         // fall back to ASCII and mangle accented text and box drawing.
         #[cfg(target_os = "macos")]
@@ -281,6 +299,13 @@ fn home_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wslenv_adds_colour_vars_once() {
+        assert_eq!(wslenv(None, false), "TERM:COLORTERM");
+        assert_eq!(wslenv(Some("USERPROFILE/p:TERM/u"), true), "USERPROFILE/p:TERM/u:COLORTERM:NO_COLOR");
+        assert_eq!(wslenv(Some("TERM:COLORTERM"), false), "TERM:COLORTERM");
+    }
 
     #[test]
     fn wsl_list_parsing() {

@@ -341,6 +341,12 @@ impl SshConnection {
         channel
             .request_pty(false, term, cols.clamp(2, 1000) as u32, rows.clamp(2, 1000) as u32, 0, 0, &[])
             .await?;
+        // Advertise 24-bit colour like the local shells do. Most servers only
+        // accept LANG/LC_* (AcceptEnv), so this is best effort and never fails the connection.
+        let _ = channel.set_env(false, "COLORTERM", "truecolor").await;
+        if std::env::var_os("NO_COLOR").is_some() {
+            let _ = channel.set_env(false, "NO_COLOR", "1").await;
+        }
         channel.request_shell(false).await?;
         let (tx, mut rx) = mpsc::unbounded_channel::<ShellCmd>();
         let conn = self.clone();
