@@ -6,6 +6,14 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-15
+
+### Added
+- Status words in terminal output are coloured, like MobaXterm's keyword highlighting: up, ok, match and connected in
+  green; down, error, failed and mismatch in red; warning in yellow. Only plain text is coloured (colours a program
+  sets itself are kept), whole words only, and full-screen programs such as vim are left alone. Turn it off in
+  Settings → Terminal text → Highlight status words.
+
 ## [0.18.0] - 2026-12-15
 
 ### Added
