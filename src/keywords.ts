@@ -5,13 +5,14 @@ import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 export type KeywordTone = "good" | "bad" | "warn";
 
 const WORDS: Record<KeywordTone, string[]> = {
-  good: ["up", "ok", "success", "successful", "pass", "passed", "match", "matched", "connected", "online", "enabled", "excellent"],
-  bad: ["down", "error", "errors", "fail", "failed", "failure", "fatal", "mismatch", "unmatched", "denied", "refused", "disconnected", "offline", "timeout", "unreachable"],
+  good: ["up", "ok", "success", "successful", "pass", "passed", "match", "matched", "connected", "online", "enabled", "excellent", "in-service"],
+  bad: ["down", "error", "errors", "fail", "failed", "failure", "fatal", "mismatch", "unmatched", "denied", "refused", "disconnected", "offline", "timeout", "unreachable", "out-of-service"],
   warn: ["warn", "warning", "warnings", "degraded", "unknown", "unverified"],
 };
 const TONE = new Map(Object.entries(WORDS).flatMap(([tone, ws]) => ws.map((w) => [w, tone as KeywordTone])));
-// Whole words only: "up" in "update" or "backup" stays plain; "in-service" or "up/down" still split on - and /.
-const WORD_RE = /(?<![A-Za-z0-9_])[A-Za-z]+(?![A-Za-z0-9_])/g;
+// Whole words only: "up" in "update" or "backup" stays plain. Hyphenated words are looked up whole
+// ("in-service"), then part by part ("link-down" colours "down").
+const WORD_RE = /(?<![A-Za-z0-9_-])[A-Za-z]+(?:-[A-Za-z]+)*(?![A-Za-z0-9_])/g;
 
 export interface KeywordHit { start: number; end: number; tone: KeywordTone }
 
@@ -20,7 +21,16 @@ export function findKeywords(line: string): KeywordHit[] {
   const out: KeywordHit[] = [];
   for (const m of line.matchAll(WORD_RE)) {
     const tone = TONE.get(m[0].toLowerCase());
-    if (tone) out.push({ start: m.index, end: m.index + m[0].length, tone });
+    if (tone) {
+      out.push({ start: m.index, end: m.index + m[0].length, tone });
+      continue;
+    }
+    let at = m.index;
+    for (const part of m[0].split("-")) {
+      const t = TONE.get(part.toLowerCase());
+      if (t) out.push({ start: at, end: at + part.length, tone: t });
+      at += part.length + 1;
+    }
   }
   return out;
 }
