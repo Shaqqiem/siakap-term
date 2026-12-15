@@ -17,7 +17,8 @@ import "@xterm/xterm/css/xterm.css";
 
 import { api, b64ToBytes, Channel, errorOf, messageOf, type ForwardStatus, type KbdRequest, type SshNotice, type RedactedSession, type SerialConfig, type Settings, type TermOut } from "./api";
 import { serialSummary } from "./serial";
-import { xtermTheme } from "./themes";
+import { DEFAULT_PALETTE, xtermTheme } from "./themes";
+import { KeywordHighlighter } from "./keywords";
 import { play } from "./sound";
 import { attachTouch } from "./touch";
 import { aggregate, TabCommandStatus } from "./status";
@@ -62,6 +63,7 @@ export interface Pane {
   /** Last ~4 KB of output with escape codes removed (used to spot a prompt). */
   tail: string;
   decoder: TextDecoder;
+  keywords?: KeywordHighlighter;
   /** Input typed before the backend returned the terminal id. */
   pending: string[];
   /** Zoom: points added to (or taken from) the font size in Settings. */
@@ -353,7 +355,15 @@ export class TabManager {
       Object.assign(p.term.options, this.termOptions(s));
       if (p.zoom) p.term.options.fontSize = Math.min(72, Math.max(6, s.fontSize + p.zoom));
       this.refit(p);
+      p.keywords?.schedule();
     }
+  }
+
+  private keywordColours() {
+    const s = this.settings;
+    if (!s?.highlightKeywords) return null;
+    const pal = s.palette?.length === 16 ? s.palette : DEFAULT_PALETTE;
+    return { good: pal[10], bad: pal[9], warn: pal[11] };
   }
 
   // ------------------------------------------------------------ command status & prompts
@@ -445,6 +455,7 @@ export class TabManager {
     const el = h("div", { class: "pane" });
     const pane: Pane = { attempt: new ConnectionAttempt(), search, uid: uidSeq++, termId: null, term, fit, el, kind, title, status: "connecting", tab: tab as Tab, disposed: false, pending: [], cmd: null, tail: "", decoder: new TextDecoder() };
     this.attachStatus(pane);
+    pane.keywords = new KeywordHighlighter(term, () => this.keywordColours());
 
     // The fit measures its parent's height, which with border-box includes the
     // pane's padding and border: a bare inner box keeps the last row on screen.

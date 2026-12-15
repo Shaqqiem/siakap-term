@@ -835,6 +835,7 @@ export class SettingsPanel {
       this.choice("lineHeight", "Line spacing", "", [["100", "Normal"], ["110", "Relaxed (110%)"], ["120", "Loose (120%)"], ["135", "Extra loose (135%)"]], (v) => Number(v), true),
       this.choice("letterSpacing", "Letter spacing", "", [["0", "Normal"], ["1", "+1 px"], ["2", "+2 px"], ["3", "+3 px"]], (v) => Number(v)),
       this.toggle("boldIsBright", "Show bold text in bright colours", "How many older programs highlight text."),
+      this.toggle("highlightKeywords", "Highlight status words", "Shows words like up, ok and match in green, down, error and failed in red, and warning in yellow. Only plain text: colours a program sets itself are kept."),
       this.choice("termPadding", "Space around the text", "", [["0", "None"], ["4", "Small"], ["6", "Normal"], ["10", "Large"], ["16", "Extra large"]], (v) => Number(v)),
       this.choice("cursorStyle", "Cursor shape", "", [["block", "Block"], ["bar", "Bar"], ["underline", "Underline"]], (v) => v as Settings["cursorStyle"]),
       this.toggle("cursorBlink", "Blinking cursor"),

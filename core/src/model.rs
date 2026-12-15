@@ -543,6 +543,8 @@ pub struct Settings {
     /// Extra pixels between characters.
     pub letter_spacing: u16,
     pub bold_is_bright: bool,
+    /// Colour status words (up, down, error...) left in the default colour, like MobaXterm.
+    pub highlight_keywords: bool,
     /// Cursor when the terminal isn't focused: outline, block, bar, underline, none.
     pub cursor_inactive: String,
     /// Mouse-wheel speed multiplier (1..=10).
@@ -710,6 +712,7 @@ impl Default for Settings {
             font_weight: "normal".into(),
             letter_spacing: 0,
             bold_is_bright: true,
+            highlight_keywords: true,
             cursor_inactive: "outline".into(),
             scroll_speed: 1,
             scroll_on_input: true,

@@ -191,6 +191,7 @@ export interface Settings {
   fontWeight: "300" | "normal" | "500" | "bold";
   letterSpacing: number;
   boldIsBright: boolean;
+  highlightKeywords: boolean;
   cursorInactive: "outline" | "block" | "bar" | "underline" | "none";
   scrollSpeed: number;
   scrollOnInput: boolean;
