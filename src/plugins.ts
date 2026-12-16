@@ -64,8 +64,22 @@ export function skipPluginsOnce() {
 }
 
 let panelSeq = 0;
+let loadSeq = 0;
 type Listener = (ev: KapiEvent | { e: "ready" }) => void;
 const listeners = new Set<Listener>();
+
+/** What one loaded plugin added, so it can be removed or reloaded without a restart. */
+interface Owned {
+  name: string;
+  els: HTMLElement[];
+  listeners: Listener[];
+  timers: Set<number>;
+  cleanups: (() => void)[];
+  url?: string;
+  script?: HTMLScriptElement;
+  frame?: { win: Window; el: HTMLIFrameElement };
+}
+const owned = new Map<string, Owned>(); // plugin id → what it added
 
 /** Everything the app hands to plugins as `window.siakap`. */
 export interface PluginHost {
@@ -73,7 +87,8 @@ export interface PluginHost {
   [k: string]: unknown;
 }
 
-function makeApi(host: PluginHost) {
+function makeApi(host: PluginHost, own?: Owned) {
+  const keep = <T extends HTMLElement>(el: T) => (own?.els.push(el), el);
   return {
     ...host,
     /** The app's whole backend API (sessions, terminals, settings, security key...). */
@@ -85,13 +100,13 @@ function makeApi(host: PluginHost) {
     toast,
     /** Add a rail button. `before`: the id of a rail button to sit above, e.g. "btn-security-key". */
     addButton(opts: { label: string; icon?: string; title?: string; before?: string; onClick: () => unknown }) {
-      return railButton(opts.label, opts.icon ?? "play", opts.title ?? opts.label, opts.before ?? "", () => {
+      return keep(railButton(opts.label, opts.icon ?? "play", opts.title ?? opts.label, opts.before ?? "", () => {
         try {
           void Promise.resolve(opts.onClick()).catch((e) => toast(`${opts.label}: ${messageOf(e)}`, "error"));
         } catch (e) {
           toast(`${opts.label}: ${messageOf(e)}`, "error");
         }
-      });
+      }));
     },
     /**
      * Run one command in the background and get its output; nothing is typed into a terminal.
@@ -109,8 +124,8 @@ function makeApi(host: PluginHost) {
     panel(opts: { label: string; icon?: string; title?: string }) {
       const id = `plugin-${++panelSeq}`;
       const el = h("section", { id: `panel-${id}`, class: "panel-body plugin-panel hidden" });
-      $("panel").append(el);
-      const b = railButton(opts.label, opts.icon ?? "grid", opts.title ?? opts.label, "", () => {});
+      $("panel").append(keep(el));
+      const b = keep(railButton(opts.label, opts.icon ?? "grid", opts.title ?? opts.label, "", () => {}));
       Object.assign(b.dataset, { panel: id });
       b.setAttribute("aria-controls", el.id);
       b.setAttribute("aria-pressed", "false");
@@ -122,13 +137,72 @@ function makeApi(host: PluginHost) {
         if (event === "*" || ev.e === event) fn(ev);
       };
       listeners.add(l);
+      own?.listeners.push(l);
       return () => listeners.delete(l);
+    },
+    /** Called when the plugin is removed, switched off, updated or refreshed: undo anything Siakap can't see. */
+    onUnload(fn: () => void) {
+      own?.cleanups.push(fn);
     },
   };
 }
 
+// Each full-access plugin's code runs inside a function given its own `siakap`
+// and timers that are tracked (the backend wraps it: see wrap_plugin).
+(window as unknown as { __siakapPlugin: (id: string) => unknown[] }).__siakapPlugin = (id: string) => {
+  const own = owned.get(id);
+  const timer = (start: typeof window.setTimeout, once: boolean) =>
+    (fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+      const t: number = start((...a: unknown[]) => {
+        if (once) own?.timers.delete(t);
+        fn(...a);
+      }, ms, ...args);
+      own?.timers.add(t);
+      return t;
+    };
+  return [makeApi(hostRef!, own), timer(window.setTimeout.bind(window), true), timer(window.setInterval.bind(window), false)];
+};
+
+/** Stop a loaded plugin and take away what it added. False if it wasn't running. */
+export function unloadPlugin(id: string): boolean {
+  const o = owned.get(id);
+  if (!o) return false;
+  owned.delete(id);
+  for (const fn of o.cleanups) {
+    try {
+      fn();
+    } catch (e) {
+      toast(`Plugin "${o.name}": ${messageOf(e)}`, "error");
+    }
+  }
+  for (const t of o.timers) {
+    clearTimeout(t);
+    clearInterval(t);
+  }
+  for (const l of o.listeners) listeners.delete(l);
+  for (const el of o.els) {
+    // Its panel was open: go back to Sessions rather than an empty panel.
+    if (el.classList.contains("plugin-panel") && !el.classList.contains("hidden")) document.querySelector<HTMLButtonElement>('.rail button[data-panel="sessions"]')?.click();
+    el.remove();
+  }
+  if (o.frame) {
+    frames.delete(o.frame.win);
+    o.frame.el.remove();
+  }
+  o.script?.remove();
+  if (o.url) loaded.delete(o.url);
+  loadedIds.delete(id);
+  loadedNames.delete(o.name);
+  return true;
+}
+
+/** Stop every loaded plugin (before loading them all again). */
+export function unloadAll() {
+  for (const id of [...owned.keys()]) unloadPlugin(id);
+}
+
 /** Limited plugins: frame window → its plugin. */
-const frames = new Map<Window, { name: string; buttons: number; frame: HTMLIFrameElement }>();
+const frames = new Map<Window, { name: string; buttons: number; frame: HTMLIFrameElement; own: Owned }>();
 const MAX_BUTTONS = 8;
 const FRAME_CSP = `default-src 'none'; script-src ${BASE}sandbox/`;
 
@@ -233,7 +307,7 @@ function bindRailMove(b: HTMLElement, rail: Element) {
 }
 
 /** A request from a limited plugin's frame. Everything in `m` is untrusted. */
-async function fromFrame(host: PluginHost, f: { name: string; buttons: number; frame: HTMLIFrameElement }, m: Record<string, unknown>) {
+async function fromFrame(host: PluginHost, f: { name: string; buttons: number; frame: HTMLIFrameElement; own: Owned }, m: Record<string, unknown>) {
   const str = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
   if (m.op === "toast") {
     const kind = m.kind === "ok" || m.kind === "error" ? m.kind : "info";
@@ -246,7 +320,7 @@ async function fromFrame(host: PluginHost, f: { name: string; buttons: number; f
     const id = m.id;
     const label = str(m.label, 12) || f.name.slice(0, 12);
     const title = `${label}${m.title ? `: ${str(m.title, 80)}` : ""} (plugin ${f.name})`;
-    railButton(label, str(m.icon, 40), title, str(m.before, 40), () => f.frame.contentWindow?.postMessage({ op: "click", id }, "*"));
+    f.own.els.push(railButton(label, str(m.icon, 40), title, str(m.before, 40), () => f.frame.contentWindow?.postMessage({ op: "click", id }, "*")));
   } else if (m.op === "type") {
     // Tabs, line breaks and printable text only: no escape sequences.
     const text = String(m.text ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").slice(0, 4096);
@@ -291,9 +365,10 @@ export async function loadPlugins(host: PluginHost) {
     return;
   }
   // While the admin switch is off the backend lists (and serves) only signed plugins.
+  hostRef = host;
   const { plugins } = await pluginApi.list().catch(() => ({ on: false, plugins: [] as Plugin[] }));
   if (!plugins.some((p) => p.enabled)) return;
-  hostRef = host;
+  const fresh: Owned[] = [];
   if (!tapped) {
     tapped = true;
     kapiTap(emit);
@@ -315,44 +390,59 @@ export async function loadPlugins(host: PluginHost) {
     if (loadedIds.has(p.id) || loadedNames.has(p.name)) continue;
     loadedIds.add(p.id);
     loadedNames.add(p.name);
+    const own: Owned = { name: p.name, els: [], listeners: [], timers: new Set(), cleanups: [] };
+    owned.set(p.id, own);
     // Opaque origin (no allow-same-origin): no access to this window, and the
     // backend refuses its calls. Its own CSP also blocks every request.
-    const srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script src="${BASE}sandbox/runtime.js"></script><script src="${BASE}sandbox/${p.id}.js"></script>`;
+    const srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script src="${BASE}sandbox/runtime.js"></script><script src="${BASE}sandbox/${p.id}.js?r=${++loadSeq}"></script>`;
     const frame = h("iframe", { sandbox: "allow-scripts", srcdoc, class: "plugin-frame", "aria-hidden": "true", tabindex: "-1", "data-plugin": p.name }) as HTMLIFrameElement;
     frame.addEventListener("load", () => {
       frame.contentWindow?.postMessage({ op: "init", version: host.version }, "*");
       frame.contentWindow?.postMessage({ op: "event", e: "ready" }, "*");
     });
     document.body.append(frame);
-    frames.set(frame.contentWindow!, { name: p.name, buttons: 0, frame });
+    own.frame = { win: frame.contentWindow!, el: frame };
+    frames.set(frame.contentWindow!, { name: p.name, buttons: 0, frame, own });
   }
   const full = plugins.filter((x) => x.enabled && x.grant === "full");
   if (full.length) (window as unknown as { siakap?: unknown }).siakap ??= makeApi(host);
   for (const p of full) {
-    const url = `${BASE}${p.id}.js`;
     if (loadedIds.has(p.id) || loadedNames.has(p.name)) continue;
+    // A new address each load, so a refresh or update gets the current code.
+    const url = `${BASE}${p.id}.js?r=${++loadSeq}`;
     loadedIds.add(p.id);
     loadedNames.add(p.name);
     loaded.set(url, p.name);
+    const own: Owned = { name: p.name, els: [], listeners: [], timers: new Set(), cleanups: [], url };
+    owned.set(p.id, own);
+    fresh.push(own);
     await new Promise<void>((done) => {
-      const s = h("script", { src: url, crossorigin: "anonymous", "data-plugin": p.name });
+      const s = h("script", { src: url, crossorigin: "anonymous", "data-plugin": p.name }) as HTMLScriptElement;
+      own.script = s;
       s.addEventListener("load", () => done());
       s.addEventListener("error", () => {
         // Try again next time (e.g. Siakap locked while it loaded).
-        loadedIds.delete(p.id);
-        loadedNames.delete(p.name);
-        loaded.delete(url);
-        s.remove();
+        unloadPlugin(p.id);
         toast(`Plugin "${p.name}" could not be loaded.`, "error");
         done();
       });
       document.head.append(s);
     });
   }
-  emit({ e: "ready" });
+  // The first time everyone hears "ready"; after a refresh only the plugins just loaded do.
+  if (!readySent) {
+    readySent = true;
+    emit({ e: "ready" });
+  } else
+    for (const l of fresh.flatMap((o) => o.listeners)) {
+      try {
+        l({ e: "ready" });
+      } catch (e) {
+        toast(`A plugin failed: ${messageOf(e)}`, "error");
+      }
+    }
 }
+let readySent = false;
 
-/** Plugins that were loaded this run (turning one off needs a restart). */
+/** Plugins running now. */
 export const isLoaded = (id: string) => loadedIds.has(id);
-/** A plugin with this name already runs this run (a new version needs a restart). */
-export const isRunning = (name: string) => loadedNames.has(name);

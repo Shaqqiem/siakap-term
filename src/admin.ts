@@ -17,7 +17,7 @@ import { alertDialog, confirmDialog, h, promptDialog, toast } from "./ui";
 import { resolveApp, resolveTerm } from "./wallpaper";
 import { STARTUP_IDS, UPDATE_ANIMATIONS, animById } from "./anim/index";
 import { previewAnimation } from "./anim/overlay";
-import { isLoaded, pluginApi, type Plugin } from "./plugins";
+import { isLoaded, pluginApi, unloadPlugin, type Plugin } from "./plugins";
 
 export interface AdminContext {
   version: string;
@@ -79,9 +79,9 @@ function pluginsSection(ctx: AdminContext): HTMLElement {
       const r = await pluginEditor(p);
       if (!r) return;
       try {
-        await pluginApi.save(r);
+        const id = await pluginApi.save(r);
+        unloadPlugin(id); // the old code stops; the saved code starts below
         await ctx.loadPlugins();
-        if (p && isLoaded(p.id)) toast("Saved. Restart Siakap to run the changed code.", "info", 6000);
         await draw();
       } catch (e) {
         toast(messageOf(e), "error");
@@ -92,13 +92,14 @@ function pluginsSection(ctx: AdminContext): HTMLElement {
       sw.addEventListener("change", async () => {
         await pluginApi.save({ ...p, enabled: sw.checked }).catch((e) => toast(messageOf(e), "error"));
         if (sw.checked) await ctx.loadPlugins();
-        else if (isLoaded(p.id)) toast(`"${p.name}" stops after Siakap restarts.`, "info");
+        else unloadPlugin(p.id);
         await draw();
       });
       const del = h("button", { type: "button", class: "danger" }, "Delete");
       del.addEventListener("click", async () => {
         if (!(await confirmDialog("Delete plugin?", `"${p.name}" will be removed.`, "Delete", { danger: true }))) return;
         await pluginApi.remove(p.id).catch((e) => toast(messageOf(e), "error"));
+        unloadPlugin(p.id);
         await draw();
       });
       const ed = h("button", { type: "button" }, "Edit");

@@ -83,7 +83,7 @@ try {
   if ((await toasts()).some((t) => /Something went wrong inside Siakap/.test(t))) throw new Error("reported as an app crash");
   ok("an error inside a plugin is reported as a plugin error, not an app crash: " + te);
 
-  const id = await js("return [...document.scripts].find(s=>s.dataset.plugin==='Force attach').src.match(/([0-9a-f]+)\\.js$/)[1]");
+  const id = await js("return [...document.scripts].find(s=>s.dataset.plugin==='Force attach').src.match(/([0-9a-f]+)\\.js(?:\\?|$)/)[1]");
   if ((await scriptLoads(id)) !== "load") throw new Error("served while on");
   await clickIn("Turn plugins off");
   await waitFor("off", async () => /Turn plugins on/.test(await sec()));

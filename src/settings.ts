@@ -23,7 +23,7 @@ import { ACTIONS, comboLabel, comboOf, keysFor, stealsFromTerminal, usableCombo,
 import { pickAnimation } from "./anim/index";
 import { SCRAMBLED_NOTE, exportBackup } from "./bulk";
 import type { Workspace } from "./workspace";
-import { isLoaded, isRunning, pluginApi, type Plugin } from "./plugins";
+import { pluginApi, unloadAll, unloadPlugin, type Plugin, type SignedPlugin } from "./plugins";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -1109,23 +1109,31 @@ export class SettingsPanel {
                 try {
                   await pluginApi.setEnabled(p.id, sw.checked);
                   if (sw.checked) this.onPluginsChanged?.();
-                  else if (isLoaded(p.id)) toast(`${p.name} stops after Siakap restarts.`, "info");
+                  else unloadPlugin(p.id);
+                  void draw();
                 } catch (e) {
                   sw.checked = !sw.checked;
                   toast(messageOf(e), "error");
                 }
               });
-              const remove = h("button", { type: "button", class: "small-btn", onclick: async () => {
+              const remove = h("button", { type: "button", class: "small-btn", "data-f": "plugin-remove", title: `Remove ${p.name}`, onclick: async () => {
                 if (!(await confirmDialog("Remove plugin", `Remove ${p.name}?`, "Remove", { danger: true }))) return;
                 try {
                   await pluginApi.remove(p.id);
-                  if (isLoaded(p.id)) toast(`${p.name} stops after Siakap restarts.`, "info");
+                  unloadPlugin(p.id);
+                  toast(`${p.name} removed.`, "ok");
                   void draw();
                 } catch (e) {
                   toast(messageOf(e), "error");
                 }
               } }, "Remove");
-              return this.row(`${p.name} ${p.version ?? ""}`.trim(), [level(p), p.author && `by ${p.author}`, p.description].filter(Boolean).join(". "), h("div", { class: "plugin-actions" }, remove, sw));
+              const update = h("button", { type: "button", class: "small-btn", "data-f": "plugin-update", title: `Choose a newer file of ${p.name}`, onclick: () => void this.updatePlugin(p, draw) }, "Update...");
+              const refresh = h("button", { type: "button", class: "small-btn", "data-f": "plugin-refresh", title: `Stop ${p.name} and start it again`, disabled: !p.enabled, onclick: () => {
+                unloadPlugin(p.id);
+                this.onPluginsChanged?.();
+                toast(`${p.name} refreshed.`, "ok");
+              } }, "Refresh");
+              return this.row(`${p.name} ${p.version ?? ""}`.trim(), [level(p), p.author && `by ${p.author}`, p.description].filter(Boolean).join(". "), h("div", { class: "plugin-actions" }, update, refresh, remove, sw));
             })
           : [h("p", { class: "muted small" }, "No plugins installed.")]),
       );
@@ -1145,9 +1153,9 @@ export class SettingsPanel {
           h("p", { class: "muted small" }, "Only install plugins from people you trust. Hold Shift while unlocking to start without plugins."),
         );
         if (!(await confirmDialog("Install plugin with full access?", body, "Install"))) return;
-        const running = isRunning(f.name);
-        await pluginApi.installSigned(f);
-        toast(running ? `${f.name} ${f.version} installed. Restart Siakap to use it: the version you had keeps running until then.` : `${f.name} installed.`, running ? "info" : "ok", running ? 8000 : undefined);
+        // Same name and author replaces that plugin: stop the old copy before the new one starts.
+        const replaced = unloadPlugin(await pluginApi.installSigned(f));
+        toast(replaced ? `${f.name} ${f.version} installed and restarted.` : `${f.name} installed.`, "ok");
         void draw();
         this.onPluginsChanged?.();
       } catch (e) {
@@ -1156,8 +1164,39 @@ export class SettingsPanel {
     };
     return [
       this.row("Install a plugin", "Opens a .siakap-plugin or .js file. Plugins get full access, so Siakap warns you first. A signed file that was changed is refused.", h("button", { type: "button", "data-f": "plugin-install", onclick: () => void install() }, "Install plugin file...")),
+      this.row("Refresh plugins", "Stops every running plugin and starts it again, for example after it got stuck. To refresh one, use its Refresh button.", h("button", { type: "button", "data-f": "plugin-refresh-all", onclick: () => {
+        unloadAll();
+        this.onPluginsChanged?.();
+        toast("Plugins refreshed.", "ok");
+      } }, "Refresh all")),
       list,
     ];
+  }
+
+  /** Replace an installed plugin with a newer file of the same plugin, then restart it. */
+  private async updatePlugin(p: Plugin, redraw: () => Promise<void>) {
+    try {
+      const [path] = await api.pickFiles("plugin", false);
+      if (!path) return;
+      const f: SignedPlugin = await pluginApi.readFile(path);
+      if (f.name !== p.name || f.author !== (p.author ?? "")) {
+        toast(`That file is "${f.name}"${f.author ? ` by ${f.author}` : ""}, not ${p.name}${p.author ? ` by ${p.author}` : ""}. To add a different plugin, use Install plugin file.`, "error", 8000);
+        return;
+      }
+      const body = h("div", {},
+        h("p", {}, h("strong", {}, p.name), ` ${p.version || "?"} → ${f.version}`),
+        f.description ? h("p", { class: "pre" }, f.description) : "",
+        h("p", { class: "callout danger plugin-level" }, f.signature ? "Signed by your team, and unchanged since. It keeps full access." : "Not signed: nobody has vouched for this file. Read it first if you didn't write it. It keeps full access."),
+      );
+      if (!(await confirmDialog(`Update ${p.name}?`, body, "Update"))) return;
+      await pluginApi.installSigned(f);
+      unloadPlugin(p.id);
+      this.onPluginsChanged?.();
+      toast(`${p.name} updated to ${f.version}.`, "ok");
+      void redraw();
+    } catch (e) {
+      toast(messageOf(e), "error");
+    }
   }
 
   private security(vs: Awaited<ReturnType<typeof api.vaultStatus>>): HTMLElement[] {

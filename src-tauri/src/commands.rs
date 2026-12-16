@@ -2457,6 +2457,12 @@ mod run_args_tests {
             ["--exec", "timeout", "-k", "2", "30", "bash", "-lc", "echo $HOME"]
         );
     }
+
+    #[test]
+    fn plugin_code_gets_its_own_scope_on_the_same_lines() {
+        let w = super::wrap_plugin("ab12", "const x = 1; // end");
+        assert_eq!(w, "(function (siakap, setTimeout, setInterval) {const x = 1; // end\n}).apply(window, window.__siakapPlugin(\"ab12\"));");
+    }
 }
 
 /// Turn plugins on (needs the admin password) or off (always allowed).
@@ -2539,5 +2545,14 @@ pub fn plugin_file(st: &AppState, path: &str) -> Option<(&'static str, Vec<u8>)>
     if !ok {
         return None;
     }
-    Some((JS, p.code.clone().into_bytes()))
+    if sandbox {
+        return Some((JS, p.code.clone().into_bytes()));
+    }
+    // Its own scope and tracked timers, so the app can remove or reload it without a restart
+    // (see unloadPlugin in src/plugins.ts). The code starts on line 1, so error lines still match.
+    Some((JS, wrap_plugin(id, &p.code).into_bytes()))
+}
+
+fn wrap_plugin(id: &str, code: &str) -> String {
+    format!("(function (siakap, setTimeout, setInterval) {{{code}\n}}).apply(window, window.__siakapPlugin({id:?}));")
 }
