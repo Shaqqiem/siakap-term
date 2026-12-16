@@ -6,6 +6,18 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-16
+
+### Added
+- Plugins: an Update... button on each plugin picks a newer file of that plugin and starts it straight away. Refresh
+  restarts one plugin, and Refresh all restarts every plugin. Installing a new version of a running plugin also
+  restarts it at once, with no Siakap restart.
+- Plugin authors: `siakap.onUnload(fn)` runs when the plugin is removed, switched off, updated or refreshed.
+
+### Fixed
+- A removed or switched-off plugin disappears at once (its buttons, panels and timers) instead of staying until Siakap
+  restarts.
+
 ## [0.18.3] - 2026-12-15
 
 ### Fixed
