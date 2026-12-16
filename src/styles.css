@@ -881,6 +881,11 @@ details.organise > summary .muted { font-weight: 400; }
 .plugin-frame { display: none; }
 .plugin-type-preview { max-height: 240px; overflow: auto; white-space: pre-wrap; }
 .plugin-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; min-width: 0; }
+.plugin-sources-block { display: grid; gap: 8px; }
+.plugin-source, .market-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.plugin-source .set-label { word-break: break-all; }
+.market { display: grid; gap: 16px; max-height: 60vh; overflow: auto; }
+.market-source h3 { margin: 0 0 4px; font-size: 13px; font-weight: 500; word-break: break-all; }
 .plugin-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 4px 0; }
 .plugin-code { width: 100%; font-family: var(--mono, monospace); font-size: 12px; resize: vertical; }
 

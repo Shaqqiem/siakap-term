@@ -2338,6 +2338,121 @@ pub fn plugin_set_enabled(st: State<'_, AppState>, id: String, enabled: bool) ->
     })
 }
 
+// ---------------------------------------------------------------- plugin sources
+
+use siakap_core::plugin_market::{self as market, IndexEntry, PluginSource, SourceView};
+
+fn checked_token(token: &str) -> Res<Option<String>> {
+    let t = token.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    if !siakap_core::update::is_token(t) {
+        return Err(CoreError::invalid("That doesn't look like an access token."));
+    }
+    Ok(Some(t.to_string()))
+}
+
+/// A source and the token to use with it: its own, or for github.com the
+/// update token. Either is only sent to that source's own API host.
+fn source_with_token(st: &AppState, id: &str) -> Res<(PluginSource, Option<String>)> {
+    let v = st.vault();
+    let d = v.data()?;
+    let src = d.plugin_sources.iter().find(|s| s.id == id).cloned().ok_or_else(|| CoreError::invalid("That source was removed."))?;
+    let token = src.token.clone().or_else(|| (src.host == "github.com").then(|| d.github_token.clone()).flatten());
+    Ok((src, token))
+}
+
+#[tauri::command]
+pub fn plugin_sources_list(st: State<'_, AppState>) -> Res<Vec<SourceView>> {
+    st.ensure_unlocked()?;
+    Ok(st.vault().data()?.plugin_sources.iter().map(PluginSource::view).collect())
+}
+
+/// Add a repository as a plugin source. Nothing is downloaded here.
+#[tauri::command]
+pub fn plugin_source_add(st: State<'_, AppState>, input: String, branch: String, token: String) -> Res<SourceView> {
+    st.ensure_unlocked()?;
+    let (host, owner, repo, from_link) = market::parse_source(&input)?;
+    let branch = if branch.trim().is_empty() { from_link } else { branch.trim().to_string() };
+    market::check_branch(&branch)?;
+    let token = checked_token(&token)?;
+    st.vault().update(|d| {
+        if d.plugin_sources.iter().any(|s| s.host == host && s.owner.eq_ignore_ascii_case(&owner) && s.repo.eq_ignore_ascii_case(&repo) && s.branch == branch) {
+            return Err(CoreError::invalid("That source is already in the list."));
+        }
+        if d.plugin_sources.len() >= market::MAX_SOURCES {
+            return Err(CoreError::invalid("At most 16 sources can be added."));
+        }
+        let src = PluginSource { id: new_id(), host, owner, repo, branch, token };
+        let view = src.view();
+        d.plugin_sources.push(src);
+        Ok(view)
+    })
+}
+
+#[tauri::command]
+pub fn plugin_source_remove(st: State<'_, AppState>, id: String) -> Res<()> {
+    st.ensure_unlocked()?;
+    st.vault().update(|d| {
+        d.plugin_sources.retain(|s| s.id != id);
+        Ok(())
+    })
+}
+
+/// Replace (or with "" remove) a source's access token.
+#[tauri::command]
+pub fn plugin_source_set_token(st: State<'_, AppState>, id: String, token: String) -> Res<()> {
+    st.ensure_unlocked()?;
+    let token = checked_token(&token)?;
+    st.vault().update(|d| {
+        let s = d.plugin_sources.iter_mut().find(|s| s.id == id).ok_or_else(|| CoreError::invalid("That source was removed."))?;
+        s.token = token;
+        Ok(())
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketSource {
+    source: SourceView,
+    plugins: Vec<IndexEntry>,
+    error: Option<String>,
+}
+
+/// Read every source's index.json. Only runs when the user clicks Browse or
+/// Check for plugin updates; one source failing doesn't stop the others.
+#[tauri::command]
+pub async fn plugin_market_list(st: State<'_, AppState>) -> Res<Vec<MarketSource>> {
+    st.ensure_unlocked()?;
+    let ids: Vec<String> = st.vault().data()?.plugin_sources.iter().map(|s| s.id.clone()).collect();
+    let mut out = Vec::new();
+    for id in ids {
+        let (src, token) = source_with_token(&st, &id)?;
+        let view = src.view();
+        let r = tauri::async_runtime::spawn_blocking(move || market::list(&src, token.as_deref()))
+            .await
+            .map_err(|e| CoreError::invalid(e.to_string()))?;
+        out.push(match r {
+            Ok(plugins) => MarketSource { source: view, plugins, error: None },
+            Err(e) => MarketSource { source: view, plugins: Vec::new(), error: Some(e.to_string()) },
+        });
+    }
+    Ok(out)
+}
+
+/// Download a listed plugin, check it against the index's checksum, then
+/// check it like a picked file. Installing is a separate step (plugin_install_signed).
+#[tauri::command]
+pub async fn plugin_market_get(st: State<'_, AppState>, source_id: String, file: String, sha256: String) -> Res<siakap_core::plugin_sign::SignedPlugin> {
+    st.ensure_unlocked()?;
+    let (src, token) = source_with_token(&st, &source_id)?;
+    let text = tauri::async_runtime::spawn_blocking(move || market::download(&src, &file, &sha256, token.as_deref()))
+        .await
+        .map_err(|e| CoreError::invalid(e.to_string()))??;
+    siakap_core::plugin_sign::parse_and_verify(&text, &siakap_core::plugin_sign::trusted_keys())
+}
+
 /// Read a `.siakap-plugin` or `.js` file picked in the open dialog and check it.
 #[tauri::command]
 pub async fn plugin_read_file(st: State<'_, AppState>, path: String) -> Res<siakap_core::plugin_sign::SignedPlugin> {

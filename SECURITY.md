@@ -199,7 +199,8 @@ the Siakap Tabby plugin) is readable by anyone and asks for confirmation first.
 
 **Privacy.** The app has no telemetry, analytics, automatic crash reporting or automatic update check, and loads no remote
 fonts or scripts. It doesn't log terminal output, passwords or keys on its own; session logs are only written when you
-turn them on. The only network traffic is the SSH sessions you start, and one request you trigger yourself:
+turn them on. The only network traffic is the SSH sessions you start, and requests you trigger yourself: the update
+check below, and reading plugin sources.
 
 **Check for updates (manual).** Clicking *Check for updates* in Settings → About sends one HTTPS request from the Rust
 backend to `api.github.com` for this repository's latest release. It carries a fixed user agent and no identifiers,
@@ -216,6 +217,18 @@ settings, backups or logs), the web view only ever gets its last four characters
 GitHub's asset API. GitHub answers those with a short-lived link to its file host, which Siakap follows *without* the
 token. Use a fine-grained token limited to this repository with *Contents: Read-only*, so a leaked token can't do more
 than download releases. Removing it in Settings deletes it from the vault.
+
+**Plugin sources (manual).** Under *Settings → Security → Plugins* you can add GitHub repositories, on github.com or
+a company's GitHub Enterprise server, that list plugins in an `index.json`. Nothing is fetched when you add one. Only
+clicking *Browse plugins* reads each source's `index.json`, and only clicking *Install* or *Update* downloads a plugin
+file, both through that server's contents API (`api.github.com`, or `https://<server>/api/v3`). Addresses are built in
+the backend from the source's host, owner and repository (checked when added: https only, plain names); redirects
+aren't followed. A downloaded file must match the SHA-256 the index gives for it, is then checked exactly like a file
+you pick (a signature, if present, must be from a key built into Siakap), and installs only after the same full-access
+warning. An unsigned plugin from a source warns *Not signed* the same way. A source's access token is optional, stored
+in the vault, never sent to the web view, and only sent to that source's own API host; for github.com sources without
+their own token the update access token is used. Removing a source keeps the plugins installed from it. Anyone who can
+push to a source can offer unsigned plugins under any name; signing is what vouches for them.
 
 **Download and install (manual).** If you then click *Download and install*:
 

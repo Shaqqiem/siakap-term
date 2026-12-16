@@ -1001,6 +1001,8 @@ pub struct VaultData {
     /// admin can turn them on (`plugins_on`); never changed through settings.
     pub plugins: Vec<Plugin>,
     pub plugins_on: bool,
+    /// Repositories that list plugins (Settings → Plugins → Sources).
+    pub plugin_sources: Vec<crate::plugin_market::PluginSource>,
 }
 
 /// One plugin. `code` runs as a classic script in the app window.

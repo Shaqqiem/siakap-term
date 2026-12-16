@@ -22,6 +22,7 @@ pub mod macros;
 pub mod mobaxterm;
 pub mod model;
 pub mod process;
+pub mod plugin_market;
 pub mod plugin_sign;
 pub mod pty;
 pub mod remember;

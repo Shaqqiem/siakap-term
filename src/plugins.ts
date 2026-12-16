@@ -49,7 +49,35 @@ export const pluginApi = {
   setEnabled: (id: string, enabled: boolean) => invoke<void>("plugin_set_enabled", { id, enabled }),
   readFile: (path: string) => invoke<SignedPlugin>("plugin_read_file", { path }),
   installSigned: (file: SignedPlugin) => invoke<string>("plugin_install_signed", { file }),
+  sources: () => invoke<PluginSourceView[]>("plugin_sources_list"),
+  addSource: (input: string, branch: string, token: string) => invoke<PluginSourceView>("plugin_source_add", { input, branch, token }),
+  removeSource: (id: string) => invoke<void>("plugin_source_remove", { id }),
+  setSourceToken: (id: string, token: string) => invoke<void>("plugin_source_set_token", { id, token }),
+  /** Reads every source's index.json (network: only call on a click). */
+  market: () => invoke<MarketSource[]>("plugin_market_list"),
+  marketGet: (sourceId: string, file: string, sha256: string) => invoke<SignedPlugin>("plugin_market_get", { sourceId, file, sha256 }),
 };
+
+/** A plugin source as the web view sees it (its token stays in the backend). */
+export interface PluginSourceView {
+  id: string;
+  url: string;
+  branch: string;
+  hasToken: boolean;
+}
+export interface MarketEntry {
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  file: string;
+  sha256: string;
+}
+export interface MarketSource {
+  source: PluginSourceView;
+  plugins: MarketEntry[];
+  error: string | null;
+}
 
 const BASE = isWindows ? "http://siakapplugin.localhost/" : "siakapplugin://localhost/";
 const loaded = new Map<string, string>(); // script url → plugin name (full access)

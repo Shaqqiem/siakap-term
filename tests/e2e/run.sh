@@ -33,7 +33,7 @@ for t in "$@"; do
   rm -rf "$W/home/.local" "$W/fk" "$W/logtest" "$W/settest" "$W/downto" /tmp/siakap-update
   mkdir -p "$W/fk" "$W/logtest/save" "$W/logtest/auto" "$W/settest/save" "$W/downto" "$W/usb"
   cp "$F/wt.json" "$W/settest/"
-  SAVE=$W/logtest/save; OPEN=$F/wt.json; V=""; USB=""
+  SAVE=$W/logtest/save; OPEN=$F/wt.json; V=""; USB=""; UNPROXY=()
   ARGS=("$A" "$W/shots" "$FP") # most tests: app, screenshot folder, test server's key fingerprint
   case "$t" in
     v016sign.mjs) OPEN=$F/sig/current.siakap-plugin ;;
@@ -50,11 +50,12 @@ for t in "$@"; do
     v090b.mjs) SAVE=$W/downto ;;
     selfupdate.mjs) V=0.6.0 ;;
     v090d.mjs | sysnotify.mjs) USB=$W/usb ;;
+    v019market.mjs) UNPROXY=(-u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy) ;; # its fake GitHub runs on this PC
   esac
   (cd "$W/home" && HOME=$W/home SHELL=/bin/bash DISPLAY=:99 SIAKAP_TEST_VERSION=$V SIAKAP_TEST_REMEMBER=1 SIAKAP_TEST_PLUGINS=1 \
     SIAKAP_TEST_SAVE_DIR=$SAVE SIAKAP_TEST_LOG_DIR=$W/logtest/auto SIAKAP_TEST_OPEN_FILE=$OPEN SIAKAP_TEST_OPEN_FOLDER=$W/upfolder/proj \
     SIAKAP_TEST_PLUGIN_KEY=$(cat "$F/sig/pub.txt") SIAKAP_TEST_USB_SYSFS=$USB PATH=$F/fakebin:$PATH \
-    setsid tauri-driver >"$W/driver.log" 2>&1 &)
+    env "${UNPROXY[@]}" setsid tauri-driver >"$W/driver.log" 2>&1 &)
   sleep 2
   t0=$(date +%s)
   (cd "$E" && SIAKAP_TEST_USB_SYSFS=$USB DISPLAY=:99 timeout 400 node "$t" "${ARGS[@]}" >"$W/run-$t.log" 2>&1); rc=$?

@@ -24,6 +24,7 @@ import { pickAnimation } from "./anim/index";
 import { SCRAMBLED_NOTE, exportBackup } from "./bulk";
 import type { Workspace } from "./workspace";
 import { pluginApi, unloadAll, unloadPlugin, type Plugin, type SignedPlugin } from "./plugins";
+import { browsePlugins, sourcesBlock } from "./pluginmarket";
 
 let fontCache: { name: string; monospace: boolean }[] | null = null;
 
@@ -1169,6 +1170,8 @@ export class SettingsPanel {
         this.onPluginsChanged?.();
         toast("Plugins refreshed.", "ok");
       } }, "Refresh all")),
+      this.row("Plugin sources", "GitHub repositories, on github.com or your company's GitHub server, that offer plugins. Siakap only reads them when you click Browse plugins, and checks every file before it installs.", h("button", { type: "button", "data-f": "market-browse", onclick: () => void browsePlugins(() => (void draw(), this.onPluginsChanged?.())) }, "Browse plugins...")),
+      h("div", { class: "set-block" }, sourcesBlock()),
       list,
     ];
   }
