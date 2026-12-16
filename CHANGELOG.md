@@ -6,6 +6,15 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.5] - 2026-12-16
+
+### Added
+- Plugin sources (Settings → Plugins): add a GitHub repository, on github.com or a company GitHub server, as a
+  source. Browse plugins lists what each source offers and shows which plugins can be installed or updated. Each
+  source can have its own read-only token for private repositories. Nothing is fetched until you click Browse
+  plugins, and every file is checked against the source's index.json checksum and the usual plugin signature rules.
+- Plugin authors: `node scripts/plugin-index.mjs <repo-folder>` writes the index.json for a plugin source.
+
 ## [0.18.4] - 2026-12-16
 
 ### Added
