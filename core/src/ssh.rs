@@ -243,8 +243,7 @@ impl client::Handler for Client {
 /// russh reports a connection that already ended as "Channel send error" or "Disconnected";
 /// say why it ended instead, when the server or the network told us.
 fn explain_drop(e: CoreError, ended: &Mutex<Option<String>>, target: &str) -> CoreError {
-    let gone = [russh::Error::SendError.to_string(), russh::Error::Disconnect.to_string()];
-    if !matches!(&e, CoreError::Ssh { message } if gone.contains(message)) {
+    if !dropped(&e) {
         return e;
     }
     match ended.lock().ok().and_then(|g| g.clone()) {
@@ -254,6 +253,11 @@ fn explain_drop(e: CoreError, ended: &Mutex<Option<String>>, target: &str) -> Co
              (a port forward with nothing behind it does this), and look at the server's log."
         )),
     }
+}
+
+fn dropped(e: &CoreError) -> bool {
+    let gone = [russh::Error::SendError.to_string(), russh::Error::Disconnect.to_string()];
+    matches!(e, CoreError::Ssh { message } if gone.contains(message))
 }
 
 /// Say which hop failed when a jump host can't be reached or signed in to.
@@ -346,8 +350,16 @@ impl SshConnection {
                 return Err(CoreError::ssh(format!("Could not connect to {}:{}: {e}", p.host, p.port)));
             }
         };
-        let target = format!("{}:{}", p.host, p.port);
-        authenticate(&mut handle, &p).await.map_err(|e| explain_drop(e, &ended, &target))?;
+        if let Err(e) = authenticate(&mut handle, &p).await {
+            // The agent can offer more keys than the server allows (OpenSSH: 6), and the server
+            // hangs up before the saved password gets a turn. Then sign in once more with just it.
+            // shortcut: not through a jump host (its connection was used for this try); add if asked.
+            if dropped(&e) && matches!(p.auth, AuthMethod::Auto) && p.password.is_some() && jump.is_none() {
+                p.auth = AuthMethod::Password;
+                return Box::pin(Self::connect(p)).await;
+            }
+            return Err(explain_drop(e, &ended, &format!("{}:{}", p.host, p.port)));
+        }
         Ok(Arc::new(Self { handle, remote, cipher, ended, _jump: jump }))
     }
 
