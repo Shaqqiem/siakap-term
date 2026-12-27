@@ -135,6 +135,8 @@ pub struct Client {
     remote: RemoteMap,
     /// Negotiated cipher name, for the status bar.
     cipher: Arc<Mutex<String>>,
+    /// Why the connection ended, so a later "Channel send error" can say why.
+    ended: Arc<Mutex<Option<String>>>,
 }
 
 impl client::Handler for Client {
@@ -193,6 +195,20 @@ impl client::Handler for Client {
         Ok(false)
     }
 
+    async fn disconnected(&mut self, reason: client::DisconnectReason<Self::Error>) -> Result<(), Self::Error> {
+        let (why, out) = match reason {
+            client::DisconnectReason::ReceivedDisconnect(i) => {
+                let m = i.message.trim();
+                (format!("The server closed the connection: {}", if m.is_empty() { format!("{:?}", i.reason_code) } else { m.to_string() }), Ok(()))
+            }
+            client::DisconnectReason::Error(e) => (format!("The connection dropped: {e}"), Err(e)),
+        };
+        if let Ok(mut s) = self.ended.lock() {
+            s.get_or_insert(why);
+        }
+        out
+    }
+
     /// The server hands us a connection for a -R forward. Only ports we asked
     /// for are accepted, and they only ever reach the destination the user set.
     async fn server_channel_open_forwarded_tcpip(
@@ -224,6 +240,22 @@ impl client::Handler for Client {
     }
 }
 
+/// russh reports a connection that already ended as "Channel send error" or "Disconnected";
+/// say why it ended instead, when the server or the network told us.
+fn explain_drop(e: CoreError, ended: &Mutex<Option<String>>, target: &str) -> CoreError {
+    let gone = [russh::Error::SendError.to_string(), russh::Error::Disconnect.to_string()];
+    if !matches!(&e, CoreError::Ssh { message } if gone.contains(message)) {
+        return e;
+    }
+    match ended.lock().ok().and_then(|g| g.clone()) {
+        Some(why) => CoreError::ssh(why),
+        None => CoreError::ssh(format!(
+            "{target} closed the connection before sign-in finished. Check that an SSH server is running there \
+             (a port forward with nothing behind it does this), and look at the server's log."
+        )),
+    }
+}
+
 /// Say which hop failed when a jump host can't be reached or signed in to.
 fn via_jump(e: CoreError, host: &str) -> CoreError {
     match e {
@@ -244,6 +276,7 @@ pub struct SshConnection {
     pub(crate) handle: Handle<Client>,
     pub(crate) remote: RemoteMap,
     cipher: Arc<Mutex<String>>,
+    ended: Arc<Mutex<Option<String>>>,
     /// The connection this one runs through, kept open while it is in use.
     _jump: Option<Arc<SshConnection>>,
 }
@@ -277,7 +310,9 @@ impl SshConnection {
         let rejection = Arc::new(Mutex::new(None));
         let remote: RemoteMap = Arc::default();
         let cipher: Arc<Mutex<String>> = Arc::default();
+        let ended: Arc<Mutex<Option<String>>> = Arc::default();
         let handler = Client {
+            ended: ended.clone(),
             cipher: cipher.clone(),
             host: p.host.clone(),
             port: p.port,
@@ -311,8 +346,9 @@ impl SshConnection {
                 return Err(CoreError::ssh(format!("Could not connect to {}:{}: {e}", p.host, p.port)));
             }
         };
-        authenticate(&mut handle, &p).await?;
-        Ok(Arc::new(Self { handle, remote, cipher, _jump: jump }))
+        let target = format!("{}:{}", p.host, p.port);
+        authenticate(&mut handle, &p).await.map_err(|e| explain_drop(e, &ended, &target))?;
+        Ok(Arc::new(Self { handle, remote, cipher, ended, _jump: jump }))
     }
 
     /// Cipher from the latest key exchange, e.g. `chacha20-poly1305@openssh.com`.
@@ -337,7 +373,7 @@ impl SshConnection {
     /// `term` is the terminal type the server sees (TERM); empty means xterm-256color.
     pub async fn open_shell(self: &Arc<Self>, term: &str, cols: u16, rows: u16, sink: EventSink) -> Result<SshShell> {
         let term = if crate::model::valid_term_type(term) && !term.is_empty() { term } else { "xterm-256color" };
-        let mut channel = self.handle.channel_open_session().await?;
+        let mut channel = self.handle.channel_open_session().await.map_err(|e| explain_drop(e.into(), &self.ended, "the server"))?;
         channel
             .request_pty(false, term, cols.clamp(2, 1000) as u32, rows.clamp(2, 1000) as u32, 0, 0, &[])
             .await?;
@@ -642,6 +678,20 @@ async fn try_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropped_connection_says_why() {
+        let send = || CoreError::from(russh::Error::SendError);
+        let slot = Mutex::new(None);
+        let msg = |e: CoreError| e.to_string();
+        // Nothing heard from the server: point at the server, not at russh.
+        assert!(msg(explain_drop(send(), &slot, "localhost:2322")).contains("localhost:2322 closed the connection"));
+        // The server's own reason wins.
+        *slot.lock().unwrap() = Some("The server closed the connection: Too many authentication failures".into());
+        assert!(msg(explain_drop(send(), &slot, "x")).contains("Too many authentication failures"));
+        // Other errors pass through unchanged.
+        assert!(matches!(explain_drop(CoreError::auth("no"), &slot, "x"), CoreError::Auth { .. }));
+    }
 
     fn pk(fp: &str, t: &str) -> PresentedKey {
         PresentedKey { key_type: t.into(), fingerprint: fp.into(), public_key: format!("{t} {fp}") }
