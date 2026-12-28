@@ -4,6 +4,10 @@
 //! SIAKAP_TEST_SSH=user:password@127.0.0.1:2222 cargo test -p siakap-core --test ssh_live
 //! ```
 //! The user's home directory must contain a readable file `big.bin`.
+//!
+//! `live_auto_with_a_busy_agent` also needs `SIAKAP_TEST_SSH_AGENT=1` and an agent
+//! (`SSH_AUTH_SOCK`) holding 7 or more keys the server doesn't accept, the last ones RSA, so it uses up
+//! the server's tries (OpenSSH's default `MaxAuthTries 6`).
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -432,4 +436,33 @@ async fn live_jump_host_and_port_forwards() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(tokio::net::TcpStream::connect(("127.0.0.1", l)).await.is_err());
     conn.disconnect().await;
+}
+
+/// Auto with an agent full of wrong keys: a saved password still signs in (it goes
+/// first), a wrong one is reported as such, and without one Siakap asks for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn live_auto_with_a_busy_agent() {
+    let (Some(t), true) = (target(), std::env::var_os("SIAKAP_TEST_SSH_AGENT").is_some()) else {
+        eprintln!("SIAKAP_TEST_SSH or SIAKAP_TEST_SSH_AGENT not set; skipping");
+        return;
+    };
+    let known = trusted(&t).await;
+    // Like the app: keyboard-interactive is on offer (this prompt just cancels).
+    let auto = |password: Option<&str>| ConnectParams {
+        auth: AuthMethod::Auto,
+        prompter: Some(Arc::new(|_| Box::pin(async { None }))),
+        ..params(&t, known.clone(), password)
+    };
+    let c = SshConnection::connect(auto(Some(&t.pass))).await.expect("Auto with a saved password signs in");
+    c.disconnect().await;
+    match SshConnection::connect(auto(Some("not the password"))).await {
+        Err(CoreError::Auth { message }) => assert!(message.contains("password was rejected"), "{message}"),
+        Err(e) => panic!("expected the password to be rejected, got {e:?}"),
+        Ok(_) => panic!("signed in with a wrong password"),
+    }
+    match SshConnection::connect(auto(None)).await {
+        Err(CoreError::PasswordRequired { .. }) => {}
+        Err(e) => panic!("expected PasswordRequired, got {e:?}"),
+        Ok(_) => panic!("signed in without a password"),
+    }
 }

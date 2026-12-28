@@ -351,12 +351,13 @@ impl SshConnection {
             }
         };
         if let Err(e) = authenticate(&mut handle, &p).await {
-            // The agent can offer more keys than the server allows (OpenSSH: 6), and the server
-            // hangs up before the saved password gets a turn. Then sign in once more with just it.
-            // shortcut: not through a jump host (its connection was used for this try); add if asked.
-            if dropped(&e) && matches!(p.auth, AuthMethod::Auto) && p.password.is_some() && jump.is_none() {
-                p.auth = AuthMethod::Password;
-                return Box::pin(Self::connect(p)).await;
+            // The agent's keys used up the server's tries. Without a password, ask for one (the app
+            // connects again with it, and it goes first). With one, it went first and was rejected.
+            if dropped(&e) && matches!(p.auth, AuthMethod::Auto) {
+                return Err(match p.password {
+                    None => CoreError::PasswordRequired { message: format!("Password for {}@{}", p.user, p.host) },
+                    Some(_) => CoreError::auth("Authentication failed: the password was rejected."),
+                });
             }
             return Err(explain_drop(e, &ended, &format!("{}:{}", p.host, p.port)));
         }
@@ -470,6 +471,23 @@ impl SshShell {
     }
 }
 
+/// Ok(true): signed in. Ok(false): the server wants a second step or keyboard-interactive.
+/// An Auth error: the password was rejected.
+async fn try_password(h: &mut Handle<Client>, p: &ConnectParams, pw: &str) -> Result<bool> {
+    let r = h.authenticate_password(&p.user, pw).await?;
+    if auth_ok(&r) {
+        return Ok(true);
+    }
+    // Wrong password: say so, unless the server wants a second step
+    // or only takes passwords through keyboard-interactive.
+    let allows_kbd = matches!(&r, AuthResult::Failure { remaining_methods, .. } if remaining_methods.contains(&russh::MethodKind::KeyboardInteractive));
+    let allows_pw = matches!(&r, AuthResult::Failure { remaining_methods, .. } if remaining_methods.contains(&russh::MethodKind::Password));
+    if !partial(&r) && (allows_pw || !allows_kbd || p.prompter.is_none()) {
+        return Err(CoreError::auth("Authentication failed: the password was rejected."));
+    }
+    Ok(false)
+}
+
 fn auth_ok(r: &AuthResult) -> bool {
     matches!(r, AuthResult::Success)
 }
@@ -552,6 +570,22 @@ async fn authenticate(h: &mut Handle<Client>, p: &ConnectParams) -> Result<()> {
     let use_agent = matches!(p.auth, AuthMethod::Auto | AuthMethod::Agent);
     let use_key = matches!(p.auth, AuthMethod::Auto | AuthMethod::Key) && !p.key_path.trim().is_empty();
     let use_password = matches!(p.auth, AuthMethod::Auto | AuthMethod::Password);
+    // With Auto, a saved password goes first: an agent holding many keys can use up the
+    // server's tries (OpenSSH allows 6) before the password gets a turn.
+    let password_first = matches!(p.auth, AuthMethod::Auto) && p.password.is_some();
+    let mut rejected = None;
+    if let (true, Some(pw)) = (password_first, &p.password) {
+        tried.push("password");
+        match try_password(h, p, pw).await {
+            Ok(true) => return Ok(()),
+            // The server wants a second step: go to it, as with a password-only session.
+            Ok(false) => {}
+            Err(e @ CoreError::Auth { .. }) => rejected = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    let use_agent = use_agent && (!password_first || rejected.is_some());
+    let use_key = use_key && (!password_first || rejected.is_some());
 
     if use_agent {
         tried.push("agent");
@@ -580,20 +614,13 @@ async fn authenticate(h: &mut Handle<Client>, p: &ConnectParams) -> Result<()> {
             return Ok(());
         }
     }
-    if use_password {
-        if let Some(pw) = &p.password {
-            tried.push("password");
-            let r = h.authenticate_password(&p.user, pw.as_str()).await?;
-            if auth_ok(&r) {
-                return Ok(());
-            }
-            // Wrong password: say so, unless the server wants a second step
-            // or only takes passwords through keyboard-interactive.
-            let allows_kbd = matches!(&r, AuthResult::Failure { remaining_methods, .. } if remaining_methods.contains(&russh::MethodKind::KeyboardInteractive));
-            let allows_pw = matches!(&r, AuthResult::Failure { remaining_methods, .. } if remaining_methods.contains(&russh::MethodKind::Password));
-            if !partial(&r) && (allows_pw || !allows_kbd || p.prompter.is_none()) {
-                return Err(CoreError::auth("Authentication failed: the password was rejected."));
-            }
+    if let Some(e) = rejected {
+        return Err(e);
+    }
+    if let (true, false, Some(pw)) = (use_password, password_first, &p.password) {
+        tried.push("password");
+        if try_password(h, p, pw).await? {
+            return Ok(());
         }
     }
     // Keyboard-interactive: one-time codes, 2FA, or passwords asked by PAM.
@@ -690,6 +717,62 @@ async fn try_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that records each sign-in method it sees and only takes the password "pw".
+    struct Recorder(Arc<Mutex<Vec<&'static str>>>);
+    impl russh::server::Handler for Recorder {
+        type Error = russh::Error;
+        async fn auth_publickey_offered(&mut self, _u: &str, _k: russh::server::PublicKeyOffer<'_>) -> Result<russh::server::Auth, Self::Error> {
+            self.0.lock().unwrap().push("publickey");
+            Ok(russh::server::Auth::reject())
+        }
+        async fn auth_password(&mut self, _u: &str, pw: &str) -> Result<russh::server::Auth, Self::Error> {
+            self.0.lock().unwrap().push("password");
+            Ok(if pw == "pw" { russh::server::Auth::Accept } else { russh::server::Auth::reject() })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auto_tries_a_saved_password_before_keys() {
+        use russh::keys::ssh_key::{private::Ed25519Keypair, LineEnding};
+        let host = russh::keys::PrivateKey::from(Ed25519Keypair::from_seed(&[7u8; 32]));
+        let presented = describe_key(host.public_key());
+        let dir = tempfile::tempdir().unwrap();
+        let key_path = dir.path().join("id");
+        russh::keys::PrivateKey::from(Ed25519Keypair::from_seed(&[9u8; 32])).write_openssh_file(&key_path, LineEnding::LF).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let cfg = Arc::new(russh::server::Config {
+            keys: vec![host],
+            auth_rejection_time: Duration::from_millis(1),
+            ..Default::default()
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let rec = Recorder(seen.clone());
+        tokio::spawn(async move {
+            let (s, _) = l.accept().await.unwrap();
+            let _ = russh::server::run_stream(cfg, s, rec).await.unwrap().await;
+        });
+        let p = ConnectParams {
+            host: "127.0.0.1".into(),
+            port,
+            user: "u".into(),
+            auth: AuthMethod::Auto,
+            key_path: key_path.to_string_lossy().into(),
+            password: Some(Zeroizing::new("pw".into())),
+            passphrase: None,
+            known_hosts: vec![known_host_entry("127.0.0.1", port, &presented)],
+            keepalive_secs: 0,
+            connect_timeout_secs: 10,
+            prompter: None,
+            jump: None,
+            on_touch: None,
+        };
+        let r = tokio::time::timeout(Duration::from_secs(10), SshConnection::connect(p)).await;
+        let seen = seen.lock().unwrap().clone();
+        assert!(matches!(r, Ok(Ok(_))), "{:?}, server saw {seen:?}", r.map(|x| x.err()));
+        assert_eq!(seen.first(), Some(&"password"), "server saw {seen:?}");
+    }
 
     #[test]
     fn dropped_connection_says_why() {
