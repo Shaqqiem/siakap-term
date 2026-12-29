@@ -1,6 +1,6 @@
 # Spec Delta: SSH sign-in when the agent uses up the server's tries
 
-Status: approved
+Status: implemented
 
 ## Objective
 

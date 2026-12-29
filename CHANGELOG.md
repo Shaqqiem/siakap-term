@@ -6,6 +6,16 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-29
+
+### Fixed
+- SSH: with the sign-in method on Auto, a saved password is now tried before the keys in your SSH agent.
+  An agent holding many keys could use up the server's tries (OpenSSH allows 6), so the server hung up with
+  "Too many authentication failures" and Siakap showed "Channel send error". Without a saved password, Siakap
+  now asks for it in that case.
+- SSH: when a server closes the connection during sign-in, Siakap shows the server's reason instead of
+  "Channel send error" or "Disconnected".
+
 ## [0.18.5] - 2026-12-16
 
 ### Added
