@@ -5,11 +5,12 @@
 import { decorativeMotionAllowed } from "./motion";
 import { specialDay } from "./eggs";
 import { COLOURS, FISH, GOLD, paintCrown } from "./screensaver";
-import { buy, care, cleanName, cleanRun, coinsFor, dailyCoins, dayNumber, eat, feed, festivals, growth, isRoyal, neediest, NEEDS, parseSave, SHOP, STAGES, stageOf, tick, type Festival, type KapiSave, type Need, type Unlock } from "./kapistate";
+import { buy, buyFood, care, cleanName, cleanRun, coinsFor, dailyCoins, dayNumber, eat, feed, festivals, FOODS, growth, hat, isRoyal, neediest, NEEDS, parseSave, SHOP, STAGES, stageOf, tick, wear, type Festival, type KapiSave, type Need, type ShopItem, type Unlock } from "./kapistate";
 import { h, isModalOpen } from "./ui";
 import { CAT, CAT_COLOURS, DOG, DOG_COLOURS, type Pose } from "./pets";
 
 export type Pet = "siakap" | "cat" | "dog";
+type Spark = "heart" | "sparkle" | "crumb" | "coin";
 const STAGE_NAMES: Record<Pet, string[]> = {
   siakap: ["fry", "juvenile", "big siakap"],
   cat: ["kitten", "young cat", "big cat"],
@@ -88,7 +89,17 @@ const NEED_LINES: Record<Need, string> = {
   clean: "The water's getting murky.",
 };
 const NEED_NAMES: Record<Need, string> = { hunger: "Food", fun: "Fun", energy: "Energy", clean: "Clean" };
-const FOOD_LINES: Record<string, string> = { kembung: "Kembung! My favourite.", tilapia: "Tilapia again? Okay lah.", keli: "Keli. Crunchy.", giant: "A whole gergasi. I'm stuffed." };
+const FOOD_LINES: Record<string, string> = {
+  kembung: "Kembung! My favourite.",
+  tilapia: "Tilapia again? Okay lah.",
+  keli: "Keli. Crunchy.",
+  giant: "A whole gergasi. I'm stuffed.",
+  pellets: "Pellets. Healthy, I suppose.",
+  prawn: "Udang! Sedap gila.",
+  sardine: "Sardin from the tin. Classic.",
+  satay: "Satay! Where's the kuah kacang?",
+  cake: "Kek batik! Best day ever.",
+};
 // Words typed outside a terminal or a field that Kapi reacts to (spaces ignored).
 const WORDS: [string, string][] = [
   ["durian", "Bau apa ni?! Close the window!"],
@@ -110,14 +121,29 @@ interface Look {
   tilt?: number;
   lamp?: boolean;
   crown?: boolean;
-  songkok?: boolean;
+  hat?: ShopItem | null;
 }
 
-function songkok(g: CanvasRenderingContext2D, x: number, y: number, px: number) {
-  g.fillStyle = "#121212";
-  g.fillRect(x, y, 5 * px, 2.2 * px);
-  g.fillStyle = "#2c2c2c";
-  g.fillRect(x, y, 5 * px, 0.6 * px);
+/** A hat, 5 pixels wide, standing on the head at (x, y + 2.2 px). */
+function drawHat(g: CanvasRenderingContext2D, id: ShopItem, x: number, y: number, px: number) {
+  if (id === "party") {
+    const rows: [number, string][] = [[1, "#ffd166"], [3, "#e05d8c"], [3, "#5aa9e6"], [5, "#e05d8c"]];
+    rows.forEach(([w, c], i) => {
+      g.fillStyle = c;
+      g.fillRect(x + ((5 - w) / 2) * px, y + (i - 1.8) * px, w * px, px);
+    });
+  } else if (id === "chef") {
+    g.fillStyle = "#f4f6f8";
+    g.fillRect(x - 0.5 * px, y - 2 * px, 6 * px, 2.5 * px);
+    g.fillRect(x + 0.5 * px, y - 2.6 * px, 4 * px, px);
+    g.fillStyle = "#d5dbe1";
+    g.fillRect(x, y + 0.5 * px, 5 * px, 1.7 * px);
+  } else {
+    g.fillStyle = "#121212";
+    g.fillRect(x, y, 5 * px, 2.2 * px);
+    g.fillStyle = "#2c2c2c";
+    g.fillRect(x, y, 5 * px, 0.6 * px);
+  }
 }
 
 /** The screensaver's siakap, with closed eyes, a squint, a tilt and a headlamp. */
@@ -136,7 +162,7 @@ function paint(g: CanvasRenderingContext2D, x: number, y: number, px: number, di
     }
   });
   if (o.crown) paintCrown(g, x, y, px, dir);
-  else if (o.songkok) songkok(g, x + (dir === 1 ? 12 : 4) * px, y - 2 * px, px);
+  else if (o.hat) drawHat(g, o.hat, x + (dir === 1 ? 12 : 4) * px, y - 2 * px, px);
   if (o.lamp) {
     const ex = dir === 1 ? x + 17 * px : x + 4 * px;
     g.fillStyle = "#3a3f47";
@@ -209,10 +235,28 @@ export class Companion {
   private restSaid = false;
   private thermosDay = 0;
   private fest: { day: number; list: Festival[] } = { day: -1, list: [] };
+  private force = false;
+  // Hearts, sparkles, crumbs and coins, in the rail bowl's 48×52 space.
+  private sparks: { x: number; y: number; vx: number; vy: number; life: number; kind: Spark }[] = [];
+  private anchor = { x: 20, y: 20 };
+  private trickAt = 0;
+  private dashUntil = 0;
+
+  /** Kapi moves unless motion is off, or the user asked it to move anyway. */
+  private moves = () => this.force || decorativeMotionAllowed();
+
+  /** A little burst of particles from Kapi. */
+  private cheer(kind: Spark, n = kind === "coin" ? 1 : 5) {
+    if (!this.on || !this.moves()) return;
+    for (let i = 0; i < n && this.sparks.length < 40; i++)
+      this.sparks.push({ x: this.anchor.x + (Math.random() - 0.5) * 8, y: this.anchor.y, vx: (Math.random() - 0.5) * (kind === "crumb" ? 0.6 : 0.3), vy: kind === "crumb" ? -0.3 - Math.random() * 0.4 : -0.35 - Math.random() * 0.25, life: 1, kind });
+    this.kick();
+  }
 
   /** Change the coin count by `n` and return it. */
   purse(n: number): number {
     if (n) {
+      if (n > 0) this.cheer("coin");
       this.save.coins = Math.max(0, this.save.coins + n);
       this.store();
       this.refreshCard();
@@ -237,6 +281,7 @@ export class Companion {
         this.say("Again? I'm getting dizzy.", false, 2500, true);
         return this.kick();
       }
+      this.cheer("heart", 2);
       this.toggleCard();
     });
     // Typing its name anywhere outside a terminal or a field calls it.
@@ -286,8 +331,9 @@ export class Companion {
     document.addEventListener("visibilitychange", () => this.kick());
   }
 
-  configure(on: boolean, quiet: boolean, pet: Pet) {
+  configure(on: boolean, quiet: boolean, pet: Pet, force = false) {
     this.on = on;
+    this.force = force;
     this.quiet = quiet;
     if (pet !== this.pet) {
       this.pet = pet;
@@ -340,6 +386,8 @@ export class Companion {
           return;
         }
         this.runs++;
+        // A coin for every command that finishes cleanly: it buys Kapi's food and things.
+        this.purse(1);
         this.setMood("happy");
         this.vy = -1.6;
         if (long) this.say(pick(["Done. Took a while, that one.", "Finished. Sedap."]));
@@ -442,11 +490,17 @@ export class Companion {
   private feedNow() {
     if (this.save.hunger >= 95) return this.say("I'm full. Maybe later.", false, 2000, true);
     const kind = eat(this.save);
-    if (!kind) return this.say("The pantry's empty. Go fishing?", false, 2500, true);
+    if (!kind) {
+      this.shopOpen = true;
+      this.refreshCard();
+      return this.say("The pantry's empty. Buy me something, or go fishing?", false, 2500, true);
+    }
     const golden = kind === "golden";
     const r = feed(this.save, golden);
     this.store();
     this.setMood("eat", 1600);
+    this.cheer("crumb", 6);
+    window.setTimeout(() => this.cheer("heart", 3), 700);
     this.vy = -0.8;
     if (!golden) this.say(kind === "siakap" ? PET_LINES[this.pet].siakap : (FOOD_LINES[kind] ?? "Sedap."), false, 2500, true);
     if (r.grew) window.setTimeout(() => this.say(`I grew. ${cap(STAGE_NAMES[this.pet][stageOf(this.save.fish)])} now.`, false, 3000, true), 1800);
@@ -462,10 +516,12 @@ export class Companion {
     if (what === "play") {
       this.spinUntil = performance.now() + 900;
       this.setMood("happy");
+      this.cheer("heart", 4);
       this.vy = -1.8;
       this.say(pick(["Wheee!", "Again! Again!", "Best day."]), false, 1800, true);
     } else if (what === "clean") {
       this.scrub = performance.now() + 1200;
+      this.cheer("sparkle", 8);
       this.say("Sparkly!", false, 1800, true);
     } else if (this.save.asleep) this.setMood("sleep", 0);
     else ((this.mood = "swim"), this.say("Morning!", false, 1500, true));
@@ -594,19 +650,21 @@ export class Companion {
       h(
         "div",
         { class: "kapi-stats" },
-        h("span", {}, "Fish eaten ", h("b", { "data-k": "fish" })),
+        h("span", {}, "Meals ", h("b", { "data-k": "fish" })),
         h("span", {}, "Clean runs ", h("b", { "data-k": "runs" })),
         h("span", {}, "Connections ", h("b", { "data-k": "ssh" })),
         h("span", {}, "Days together ", h("b", { "data-k": "days" })),
       ),
       h("div", { class: "kapi-tip small", "data-k": "tip" }),
       h("div", { class: "kapi-decos", "data-k": "decos" }),
-      h("p", { class: "muted small kapi-note" }, "Clean runs and connections count since Siakap started. Kapi only learns that something happened, never what was on screen."),
+      h("p", { class: "muted small kapi-note" }, "Every command that finishes without an error earns a coin; games and catches earn more. Clean runs and connections count since Siakap started. Kapi only learns that something happened, never what was on screen."),
     );
     document.getElementById("app")?.append(card);
     const r = this.el.getBoundingClientRect();
     const right = r.left > innerWidth / 2;
-    card.style.bottom = `${Math.max(8, innerHeight - r.bottom)}px`;
+    const bottom = Math.max(8, innerHeight - r.bottom);
+    card.style.bottom = `${bottom}px`;
+    card.style.maxHeight = `${innerHeight - bottom - 8}px`; // the top stays on screen
     card.style[right ? "right" : "left"] = `${right ? innerWidth - r.left + 10 : r.right + 10}px`;
     this.card = card;
     this.refreshCard();
@@ -648,7 +706,7 @@ export class Companion {
     set("stage", (s.fish >= 100 ? "legendary " : "") + (this.royal && this.pet === "siakap" ? "royal " : "") + (s.gold ? "golden " : "") + STAGE_NAMES[this.pet][stageOf(s.fish)]);
     set("mood", (this.pet === "siakap" ? MOODS[this.mood] : MOODS[this.mood].replace("Swimming", "Walking").replace("Hiding", "Hiding in the box")) + (this.night() && this.mood !== "sleep" && this.pet === "siakap" ? ", headlamp on" : ""));
     (c.querySelector("[data-k=bar]") as HTMLElement).style.width = `${Math.round(g.progress * 100)}%`;
-    set("grow", g.left ? `${g.left} more fish to grow. Catch them in the fishing game.` : "Fully grown. Still hungry.");
+    set("grow", g.left ? `${g.left} more meals to grow.` : "Fully grown. Still hungry.");
     set("fish", String(s.fish));
     set("runs", String(this.runs));
     set("ssh", String(this.ssh));
@@ -664,28 +722,45 @@ export class Companion {
     set("lights", s.asleep ? "Lights on" : "Lights off");
     set("coins", `${s.coins} coins`);
     set("shopbtn", this.shopOpen ? "Close shop" : "Shop");
+    const bought = (line: string) => {
+      this.store();
+      this.say(line, false, 2500, true);
+      this.setMood("happy");
+      this.refreshCard();
+    };
+    const item = (label: string, right: string, attrs: Record<string, unknown>) =>
+      h("button", { type: "button", class: "kapi-item", ...attrs }, h("span", {}, label), h("span", { class: "muted" }, right));
+    const head = (t: string) => h("div", { class: "kapi-shop-head small muted" }, t);
+    const worn = hat(s);
     c.querySelector("[data-k=shop]")!.replaceChildren(
       ...(this.shopOpen
-        ? SHOP.map((it) => {
-            const have = s.owned.includes(it.id);
-            return h(
-              "button",
-              {
-                type: "button",
-                class: `kapi-item${have ? " got" : ""}`,
-                disabled: have || s.coins < it.price,
-                onclick: () => {
-                  if (!buy(s, it.id)) return;
-                  this.store();
-                  this.say(`A ${it.name.toLowerCase()}! Terima kasih.`, false, 2500, true);
-                  this.setMood("happy");
-                  this.refreshCard();
-                },
-              },
-              h("span", {}, it.name),
-              h("span", { class: "muted" }, have ? "Owned" : `${it.price}`),
-            );
-          })
+        ? [
+            head("Food"),
+            ...FOODS.map((f) =>
+              item(`${f.name}${s.pantry[f.id] ? ` ×${s.pantry[f.id]}` : ""}`, `${f.price}`, {
+                title: `+${f.hunger} food${f.fun ? `, +${f.fun} fun` : ""}`,
+                disabled: s.coins < f.price,
+                onclick: () => buyFood(s, f.id) && (this.cheer("heart", 2), bought(`${f.name} in the pantry. Feed me!`)),
+              }),
+            ),
+            ...(["decor", "hat"] as const).flatMap((kind) => [
+              head(kind === "decor" ? "Decorations" : "Hats"),
+              ...SHOP.filter((it) => it.kind === kind).map((it) => {
+                const have = s.owned.includes(it.id);
+                if (have && kind === "hat")
+                  return item(it.name, worn === it.id ? "Wearing" : "Wear", {
+                    class: `kapi-item got${worn === it.id ? " on" : ""}`,
+                    disabled: worn === it.id,
+                    onclick: () => wear(s, it.id) && bought(`The ${it.name.toLowerCase()}. How do I look?`),
+                  });
+                return item(it.name, have ? "Owned" : `${it.price}`, {
+                  class: `kapi-item${have ? " got" : ""}`,
+                  disabled: have || s.coins < it.price,
+                  onclick: () => buy(s, it.id) && (this.cheer("sparkle"), bought(`A ${it.name.toLowerCase()}! Terima kasih.`)),
+                });
+              }),
+            ]),
+          ]
         : []),
     );
     const got = { coral: s.coral, router: s.router, rock: s.gold };
@@ -801,6 +876,51 @@ export class Companion {
       g.fillStyle = "#f08a24";
       g.fillRect(x + 4 * u, y + 0.5 * u, u, 0.6 * u);
     }
+    if (own("stars")) {
+      // Glow-in-the-dark stickers: brighter with the lights off.
+      const glow = this.save.asleep || this.night() ? 0.9 : 0.5;
+      [[0.1, 0.12], [0.3, 0.26], [0.52, 0.08], [0.7, 0.2], [0.88, 0.1], [0.4, 0.4]].forEach(([fx, fy], i) => {
+        g.fillStyle = `rgba(255,240,170,${glow * (still ? 0.8 : 0.5 + 0.5 * Math.abs(Math.sin(now / 700 + i * 1.7)))})`;
+        g.fillRect(fx * W, fy * gy, u, u);
+      });
+    }
+    if (own("lights")) {
+      const cols = ["#ff7b72", "#f5c542", "#7ee787", "#79c0ff", "#d2a8ff"];
+      const n = 8;
+      g.fillStyle = "#3a4250";
+      for (let x = 0; x < W; x += u) g.fillRect(x, 2 * u + Math.abs(Math.sin((x / W) * n * Math.PI)) * 2 * u, u * 0.6, u * 0.6);
+      for (let i = 0; i < n; i++) {
+        const lit = still || (Math.floor(now / 450) + i) % 3 !== 0;
+        g.fillStyle = lit ? cols[i % cols.length] : "#2a303a";
+        g.fillRect(((i + 0.5) / n) * W - u / 2, 4 * u, u, 1.5 * u);
+      }
+    }
+    if (own("flag")) {
+      // Jalur Gemilang, simplified: stripes, a blue corner and a yellow star.
+      const x = ox + 11 * u,
+        top = gy - 15 * u;
+      g.fillStyle = "#9aa5b1";
+      g.fillRect(x, top, 0.6 * u, 15 * u);
+      for (let c = 0; c < 6; c++) {
+        const dy = still ? 0 : Math.sin(now / 260 - c * 0.9) * 0.35 * u;
+        for (let r = 0; r < 4; r++) {
+          g.fillStyle = c < 3 && r < 2 ? "#1d3b8a" : r % 2 ? "#f4f4f4" : "#cc2a36";
+          g.fillRect(x + (0.6 + c) * u, top + r * u + dy, u, u);
+        }
+        if (c === 1) {
+          g.fillStyle = "#f5c542";
+          g.fillRect(x + 1.6 * u, top + 0.5 * u + dy, u * 0.8, u * 0.8);
+        }
+      }
+    }
+    if (own("ball")) {
+      const x = ox + 34 * u,
+        y = gy - 3 * u - (still ? 0 : Math.abs(Math.sin(now / 380)) * 6 * u);
+      [["#e05d5d", 0, 0], ["#f4f4f4", 1.5, 0], ["#5aa9e6", 0, 1.5], ["#f5c542", 1.5, 1.5]].forEach(([c, dx, dy]) => {
+        g.fillStyle = c as string;
+        g.fillRect(x + (dx as number) * u, y + (dy as number) * u, 1.5 * u, 1.5 * u);
+      });
+    }
     if (own("disco") && !this.save.asleep) {
       const x = W / 2;
       g.fillStyle = "#8b949e";
@@ -854,7 +974,7 @@ export class Companion {
   /** Start the animation loop (or draw one still frame when motion is off). */
   private kick() {
     if (!this.on) return;
-    if (!decorativeMotionAllowed()) {
+    if (!this.moves()) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
       this.frame(performance.now(), true);
@@ -869,7 +989,7 @@ export class Companion {
   private tick(now: number) {
     this.raf = 0;
     if (!this.on) return;
-    if (!decorativeMotionAllowed()) return this.kick();
+    if (!this.moves()) return this.kick();
     // Hidden (locked, minimised): stop; the next event or unlock restarts it.
     if (document.hidden || !this.el.offsetParent) return;
     this.frame(now, false);
@@ -899,7 +1019,7 @@ export class Companion {
     const fw = (land ? SPRITE_W : FISH[0].length) * px;
     // Cat and dog stand on the floor: y is how far above it they are (negative = up).
     if (land && !still) {
-      const speed = this.hide ? 0 : SPEED[this.mood] * 0.8;
+      const speed = this.hide ? 0 : SPEED[this.mood] * 0.8 * (now < this.dashUntil ? 4 : 1);
       if (this.hide) this.x += (W - fw - 3 - this.x) * 0.12 * dt;
       this.x += this.dir * speed * dt;
       if (this.x < 1) [this.x, this.dir] = [1, 1];
@@ -912,7 +1032,7 @@ export class Companion {
       this.x = Math.min(this.x, W - fw - 1);
       this.y = 0;
     } else if (!still) {
-      let speed = SPEED[this.mood];
+      let speed = SPEED[this.mood] * (now < this.dashUntil ? 4 : 1);
       if (this.hide) {
         this.x += (W - fw - 3 - this.x) * 0.12 * dt;
         this.dir = 1;
@@ -938,6 +1058,17 @@ export class Companion {
       this.vy = 0;
       this.y = this.mood === "sleep" || this.mood === "down" ? H - 7 - FISH.length * px : 18;
     }
+    if (!still) {
+      for (const p of this.sparks) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.kind === "crumb") p.vy += 0.05 * dt;
+        p.life -= 0.012 * dt;
+      }
+      this.sparks = this.sparks.filter((p) => p.life > 0);
+      this.trick(now, land);
+    } else this.sparks = [];
+    this.anchor = { x: this.x + fw / 2, y: land ? H - 7 - SPRITE_H * px + this.y : this.y };
     this.draw(this.canvas, W, H, px, now, still, false);
     const cv = this.card?.querySelector("canvas");
     if (cv) this.draw(cv, 262, 120, px * 2.6, now, still, true);
@@ -1007,15 +1138,17 @@ export class Companion {
     const x = big ? (this.x / Math.max(1, 47 - fw / 2.6)) * (W - fw - 8) + 4 : this.x;
     const y = big ? this.y * 2.3 : this.y;
     const sleep = this.mood === "sleep";
+    const blink = !still && now % 4700 < 140;
     const wag = still || sleep ? 0 : Math.round(Math.sin(now / (this.mood === "watch" ? 520 : 160)));
     const tilt = TILT[this.mood] ?? 0;
     const spin = this.spinTransform(g, x + fw / 2, y + 5 * px, now);
-    paint(g, x, y, px, this.dir, { gold: s.gold, sleep, wag, tilt, lamp: night && !sleep && !this.royal && !s.asleep, squint: this.mood === "careful", crown: this.royal, songkok: s.owned.includes("songkok") });
+    paint(g, x, y, px, this.dir, { gold: s.gold, sleep: sleep || blink, wag, tilt, lamp: night && !sleep && !this.royal && !s.asleep, squint: this.mood === "careful", crown: this.royal, hat: hat(s) });
     if (spin) g.restore();
     if (this.hide) rock(true);
     g.fillStyle = "rgba(200,225,255,.55)";
     for (const b of this.bubbles) g.fillRect(big ? (b.x / 48) * W : b.x, big ? (b.y / 52) * H : b.y, (b.r + 1) * u * 0.5, (b.r + 1) * u * 0.5);
     this.overlay(g, W, H, big ? 2.6 : 1, H - 4 * u, now, still, true);
+    this.drawSparks(g, W, H, big);
     if (sleep) {
       g.fillStyle = "rgba(216,222,233,.7)";
       g.font = `${big ? 18 : 8}px monospace`;
@@ -1032,10 +1165,59 @@ export class Companion {
     }
   }
 
+  /** Left alone, Kapi does something every so often: a hop, a turn, a dash, a somersault, a few bubbles. */
+  private trick(now: number, land: boolean) {
+    if (this.mood !== "swim" || this.hide || this.save.asleep) return;
+    if (!this.trickAt) this.trickAt = now + 8000;
+    if (now < this.trickAt) return;
+    this.trickAt = now + 12_000 + Math.random() * 20_000;
+    const t = pick(land ? ["hop", "hop", "turn", "dash", "spin"] : ["dash", "turn", "bubbles", "bubbles", "spin", "hop"]);
+    if (t === "hop") this.vy = land ? -1.5 : -1.2;
+    else if (t === "turn") this.dir = this.dir === 1 ? -1 : 1;
+    else if (t === "dash") this.dashUntil = now + 1400;
+    else if (t === "spin") this.spinUntil = now + 900;
+    else for (let i = 0; i < 5; i++) this.bubbles.push({ x: this.anchor.x + (Math.random() - 0.5) * 6, y: this.anchor.y + 2 + i * 2, r: i % 2 });
+  }
+
+  /** Hearts, sparkles, crumbs and coins, scaled from the rail bowl to this canvas. */
+  private drawSparks(g: CanvasRenderingContext2D, W: number, H: number, big: boolean) {
+    const k = big ? 2.4 : 1;
+    for (const p of this.sparks) {
+      const x = (p.x / 48) * W,
+        y = (p.y / 52) * H;
+      g.globalAlpha = Math.min(1, p.life * 1.6);
+      if (p.kind === "heart") {
+        g.fillStyle = "#ff7b9c";
+        g.fillRect(x, y, k, k);
+        g.fillRect(x + 2 * k, y, k, k);
+        g.fillRect(x, y + k, 3 * k, k);
+        g.fillRect(x + k, y + 2 * k, k, k);
+      } else if (p.kind === "sparkle") {
+        g.fillStyle = "#fff3b0";
+        g.fillRect(x + k, y, k, 3 * k);
+        g.fillRect(x, y + k, 3 * k, k);
+      } else if (p.kind === "crumb") {
+        g.fillStyle = "#d9a066";
+        g.fillRect(x, y, k, k);
+      } else {
+        g.fillStyle = "#f5c542";
+        g.fillRect(x, y, 2 * k, 2 * k);
+        g.fillStyle = "#fff0a8";
+        g.fillRect(x, y, k, k);
+        if (big) {
+          g.font = "bold 13px monospace";
+          g.fillStyle = "#f5c542";
+          g.fillText("+1", x + 3 * k, y + 2 * k);
+        }
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   /** The somersault: a full turn around the pet's middle. Returns true when it saved the canvas. */
   private spinTransform(g: CanvasRenderingContext2D, cx: number, cy: number, now: number): boolean {
     const left = this.spinUntil - now;
-    if (left <= 0 || !decorativeMotionAllowed()) return false;
+    if (left <= 0 || !this.moves()) return false;
     g.save();
     g.translate(cx, cy);
     g.rotate(this.dir * (1 - left / 900) * Math.PI * 2);
@@ -1104,7 +1286,7 @@ export class Companion {
     const x = big ? (this.x / Math.max(1, 47 - fw / 2.6)) * (W - fw - 8) + 4 : this.x;
     const y = floorY - SPRITE_H * px + this.y * (big ? 2.3 : 1);
     const pose = POSE[this.mood] ?? "walk";
-    const shut = this.mood === "fail" || this.mood === "down" || this.mood === "careful";
+    const shut = this.mood === "fail" || this.mood === "down" || this.mood === "careful" || (!still && now % 4700 < 140);
     const moving = !still && pose === "walk" && SPEED[this.mood] > 0 && !this.hide;
     const step = moving ? Math.floor(now / 180) % 2 : 0;
     const wag = !still && this.pet === "dog" && this.mood !== "sleep" ? Math.round(Math.sin(now / 120)) : 0;
@@ -1121,9 +1303,11 @@ export class Companion {
         g.fillRect(x + (sx + dx) * px, y + (ry + dy) * px, px, px);
       }
     });
-    if (s.owned.includes("songkok") && pose !== "curl") songkok(g, x + (this.dir === 1 ? 11 : SPRITE_W - 16) * px, y - 2 * px, px);
+    const worn = hat(s);
+    if (worn && pose !== "curl") drawHat(g, worn, x + (this.dir === 1 ? 11 : SPRITE_W - 16) * px, y - 2 * px, px);
     if (spin) g.restore();
     this.overlay(g, W, H, u, floorY, now, still, false);
+    this.drawSparks(g, W, H, big);
     if (this.mood === "eat") {
       const ex = this.dir === 1 ? x + fw : x - 7 * u;
       g.fillStyle = "#5aa9e6";

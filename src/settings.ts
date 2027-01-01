@@ -944,6 +944,7 @@ export class SettingsPanel {
       this.sub("Companion"),
       this.toggle("companion", "Show Kapi, the companion", "A pixel pet above Lock. It reacts to finished commands, connections and warnings, and grows when you catch fish. It only learns that something happened, never what was on screen. Click the bowl to see it up close."),
       this.choice("companionPet", "Companion", "Kapi can be a siakap in a bowl, or a cat or a dog in a little room. It keeps its name and everything it has eaten.", [["siakap", "Siakap"], ["cat", "Cat"], ["dog", "Dog"]], (v) => v as Settings["companionPet"]),
+      this.toggle("companionMotion", "Always animate Kapi", "Kapi keeps moving even when animations are off in Windows or in Look. Everything else stays still."),
       this.toggle("companionQuiet", "Quiet mode", "Kapi still moves but says nothing, except for a changed server key or a security key touch."),
       this.sub("Games"),
       this.row(

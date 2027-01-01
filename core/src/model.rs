@@ -637,6 +637,8 @@ pub struct Settings {
     pub companion_quiet: bool,
     /// "siakap", "cat" or "dog".
     pub companion_pet: String,
+    /// Kapi keeps moving when Windows or Siakap animations are turned off.
+    pub companion_motion: bool,
 }
 
 impl Default for Settings {
@@ -757,6 +759,7 @@ impl Default for Settings {
             companion: true,
             companion_quiet: false,
             companion_pet: "siakap".into(),
+            companion_motion: false,
         }
     }
 }

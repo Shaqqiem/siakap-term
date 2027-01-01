@@ -166,6 +166,7 @@ export interface Settings {
   companion: boolean;
   companionQuiet: boolean;
   companionPet: "siakap" | "cat" | "dog";
+  companionMotion: boolean;
   tabWidth: "compact" | "normal" | "wide";
   uiStyle: UiStyle;
   animations: AnimStyle;

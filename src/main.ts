@@ -225,7 +225,7 @@ function applySettings(s: Settings) {
   drawSiakapButton();
   configureSound({ ui: s.soundUi !== false, chime: s.soundChime !== false, volume: s.soundVolume ?? 40 });
   screensaver.configure(s.screensaverMinutes ?? 0, s);
-  companion.configure(s.companion !== false, !!s.companionQuiet, s.companionPet ?? "siakap");
+  companion.configure(s.companion !== false, !!s.companionQuiet, s.companionPet ?? "siakap", !!s.companionMotion);
   // Needed before the vault is unlocked, so kept on this PC (not secret).
   try {
     localStorage.setItem("siakap.splash", s.splash === false ? "0" : "1");

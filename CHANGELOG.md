@@ -6,6 +6,18 @@ from this file.
 
 ## [Unreleased]
 
+### Added
+- Kapi earns a coin for every command that finishes without an error, on top of the coins from games and catches.
+  Coins now buy its food too: the shop sells five foods (some fill it more, one cheers it up), nine decorations and
+  three hats, and Kapi wears the hat you pick.
+- Kapi is livelier: it blinks, does a hop, a dash or a somersault now and then, and shows hearts, crumbs, sparkles
+  and coins when you feed, play, clean or it earns something.
+- Settings → Kapi: **Always animate Kapi**, for when animations are off in Windows or in Look and you'd still
+  like it to move.
+
+### Fixed
+- Kapi's card no longer runs off the top of a short window.
+
 ## [0.18.6] - 2026-12-29
 
 ### Fixed

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buy, care, cleanName, cleanRun, coinsFor, dailyCoins, eat, feed, festivals, fresh, growth, neediest, parseSave, stageOf, tick } from "./kapistate.ts";
+import { buy, buyFood, care, cleanName, cleanRun, coinsFor, dailyCoins, eat, feed, festivals, FOODS, fresh, growth, hat, neediest, parseSave, SHOP, stageOf, tick, wear } from "./kapistate.ts";
 
 test("Kapi grows: fry, juvenile at 3 fish, big at 8", () => {
   assert.deepEqual([0, 2, 3, 7, 8, 50].map(stageOf), [0, 0, 1, 1, 2, 2]);
@@ -100,4 +100,47 @@ test("a saved pet with junk in its care fields loads safely", () => {
   assert.deepEqual(s.pantry, { siakap: 2 });
   assert.deepEqual(s.owned, ["duck"]);
   assert.equal(s.coins, 20);
+});
+
+test("food costs coins, goes into the pantry, and the fullest meal is eaten first", () => {
+  const s = fresh(1);
+  s.coins = 10;
+  s.hunger = 10;
+  assert.equal(buyFood(s, "satay"), false, "12 coins: too dear");
+  assert.equal(buyFood(s, "pellets"), true);
+  assert.equal(buyFood(s, "prawn"), true);
+  assert.equal(s.coins, 1);
+  assert.deepEqual(s.pantry, { pellets: 1, prawn: 1 });
+  assert.equal(buyFood(s, "nope" as never), false);
+  assert.equal(eat(s), "prawn");
+  assert.equal(s.hunger, 35);
+  assert.equal(eat(s), "pellets");
+  assert.equal(s.hunger, 50);
+  // A treat lifts fun too.
+  s.coins = 100;
+  s.fun = 50;
+  buyFood(s, "cake");
+  assert.equal(eat(s), "cake");
+  assert.equal(s.fun, 65);
+  // Every food has a price and fills something.
+  for (const f of FOODS) assert.ok(f.price > 0 && f.hunger > 0, f.id);
+});
+
+test("hats: the last one bought or picked is worn; decorations stay", () => {
+  const s = fresh(1);
+  s.coins = 1000;
+  assert.equal(hat(s), null);
+  assert.equal(buy(s, "songkok"), true);
+  assert.equal(buy(s, "party"), true);
+  assert.equal(buy(s, "lights"), true);
+  assert.equal(hat(s), "party");
+  assert.equal(wear(s, "songkok"), true);
+  assert.equal(hat(s), "songkok");
+  assert.equal(wear(s, "chef"), false, "not owned");
+  assert.equal(wear(s, "lights"), false, "not a hat");
+  assert.ok(s.owned.includes("lights"));
+  // The order survives a reload, so the same hat stays on.
+  assert.equal(hat(parseSave(JSON.stringify(s), 1)), "songkok");
+  assert.ok(SHOP.filter((i) => i.kind === "hat").length >= 3);
+  assert.ok(SHOP.filter((i) => i.kind === "decor").length >= 8);
 });

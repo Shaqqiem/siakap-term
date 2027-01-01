@@ -27,15 +27,43 @@ export interface KapiSave {
   paid: number;
 }
 
-export type ShopItem = "castle" | "lamp" | "duck" | "disco" | "chest" | "songkok";
-export const SHOP: { id: ShopItem; name: string; price: number }[] = [
-  { id: "duck", name: "Rubber duck", price: 20 },
-  { id: "castle", name: "Sand castle", price: 40 },
-  { id: "lamp", name: "Lava lamp", price: 60 },
-  { id: "songkok", name: "Songkok", price: 80 },
-  { id: "chest", name: "Treasure chest", price: 120 },
-  { id: "disco", name: "Disco ball", price: 200 },
+export type ShopItem = "castle" | "lamp" | "duck" | "disco" | "chest" | "songkok" | "lights" | "stars" | "flag" | "ball" | "party" | "chef";
+/** Bought once and kept. Decorations stand in the bowl or room; Kapi wears one hat at a time. */
+export const SHOP: { id: ShopItem; name: string; price: number; kind: "decor" | "hat" }[] = [
+  { id: "duck", name: "Rubber duck", price: 20, kind: "decor" },
+  { id: "ball", name: "Beach ball", price: 25, kind: "decor" },
+  { id: "stars", name: "Glow stars", price: 35, kind: "decor" },
+  { id: "castle", name: "Sand castle", price: 40, kind: "decor" },
+  { id: "lamp", name: "Lava lamp", price: 60, kind: "decor" },
+  { id: "flag", name: "Jalur Gemilang", price: 70, kind: "decor" },
+  { id: "lights", name: "Fairy lights", price: 90, kind: "decor" },
+  { id: "chest", name: "Treasure chest", price: 120, kind: "decor" },
+  { id: "disco", name: "Disco ball", price: 200, kind: "decor" },
+  { id: "party", name: "Party hat", price: 30, kind: "hat" },
+  { id: "chef", name: "Chef's hat", price: 50, kind: "hat" },
+  { id: "songkok", name: "Songkok", price: 80, kind: "hat" },
 ];
+
+export type Food = "pellets" | "prawn" | "sardine" | "satay" | "cake";
+/** Bought as often as you like; each one waits in the pantry until Feed. */
+export const FOODS: { id: Food; name: string; price: number; hunger: number; fun?: number }[] = [
+  { id: "pellets", name: "Pellets", price: 3, hunger: 15 },
+  { id: "prawn", name: "Udang", price: 6, hunger: 25 },
+  { id: "sardine", name: "Sardin", price: 9, hunger: 30 },
+  { id: "satay", name: "Satay", price: 12, hunger: 40 },
+  { id: "cake", name: "Kek batik", price: 20, hunger: 35, fun: 15 },
+];
+/** What each meal fills: caught fish and bought food. */
+const MEALS: Record<string, { hunger: number; fun?: number }> = {
+  golden: { hunger: 45 },
+  giant: { hunger: 45 },
+  siakap: { hunger: 25 },
+  kembung: { hunger: 25 },
+  keli: { hunger: 25 },
+  tilapia: { hunger: 25 },
+  ...Object.fromEntries(FOODS.map((f) => [f.id, f])),
+};
+const PANTRY_MAX = 99;
 export type Need = "hunger" | "fun" | "energy" | "clean";
 export const NEEDS: Need[] = ["hunger", "fun", "energy", "clean"];
 
@@ -86,7 +114,8 @@ export function parseSave(raw: string | null, today = dayNumber()): KapiSave {
         .filter(([k, n]) => /^[a-z]{1,12}$/.test(k) && int(n, 10_000) !== null && (n as number) > 0)
         .map(([k, n]) => [k, n as number]),
     ),
-    owned: Array.isArray(o.owned) ? SHOP.map((i) => i.id).filter((id) => (o.owned as unknown[]).includes(id)) : [],
+    // In saved order: the last hat in the list is the one worn.
+    owned: Array.isArray(o.owned) ? SHOP.map((i) => i.id).filter((id) => (o.owned as unknown[]).includes(id)).sort((a, b) => (o.owned as unknown[]).indexOf(a) - (o.owned as unknown[]).indexOf(b)) : [],
     paid: int(o.paid, 1_000_000) ?? today,
   };
 }
@@ -176,15 +205,38 @@ export function neediest(s: KapiSave): Need | null {
   return s[n] < 30 ? n : null;
 }
 
-/** Eat one fish from the pantry (the best one first). Returns its kind, or null if empty. */
-const TASTE = ["golden", "giant", "siakap", "kembung", "keli", "tilapia"];
+/** Eat one meal from the pantry (the most filling first). Returns its kind, or null if empty. */
 export function eat(s: KapiSave): string | null {
-  const kind = TASTE.find((k) => s.pantry[k]);
+  const kind = Object.keys(s.pantry)
+    .filter((k) => MEALS[k] && s.pantry[k] > 0)
+    .sort((a, b) => MEALS[b].hunger - MEALS[a].hunger || a.localeCompare(b))[0];
   if (!kind) return null;
   if (!--s.pantry[kind]) delete s.pantry[kind];
-  s.hunger = clamp(s.hunger + (kind === "golden" || kind === "giant" ? 45 : 25));
+  s.hunger = clamp(s.hunger + MEALS[kind].hunger);
+  s.fun = clamp(s.fun + (MEALS[kind].fun ?? 0));
   s.clean = clamp(s.clean - 4);
   return kind;
+}
+
+/** Buy one food for the pantry. False (nothing spent) without enough coins or room. */
+export function buyFood(s: KapiSave, id: Food): boolean {
+  const f = FOODS.find((x) => x.id === id);
+  if (!f || s.coins < f.price || (s.pantry[id] ?? 0) >= PANTRY_MAX) return false;
+  s.coins -= f.price;
+  s.pantry[id] = (s.pantry[id] ?? 0) + 1;
+  return true;
+}
+
+/** The hat Kapi wears: the last one bought or picked. */
+export function hat(s: KapiSave): ShopItem | null {
+  return [...s.owned].reverse().find((id) => SHOP.find((i) => i.id === id)?.kind === "hat") ?? null;
+}
+
+/** Put on an owned hat. */
+export function wear(s: KapiSave, id: ShopItem): boolean {
+  if (!s.owned.includes(id) || SHOP.find((i) => i.id === id)?.kind !== "hat") return false;
+  s.owned = [...s.owned.filter((x) => x !== id), id];
+  return true;
 }
 
 export function care(s: KapiSave, what: "play" | "clean" | "lights") {
