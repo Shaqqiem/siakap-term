@@ -6,6 +6,8 @@ from this file.
 
 ## [Unreleased]
 
+## [0.18.7] - 2027-01-01
+
 ### Added
 - Kapi earns a coin for every command that finishes without an error, on top of the coins from games and catches.
   Coins now buy its food too: the shop sells five foods (some fill it more, one cheers it up), nine decorations and
